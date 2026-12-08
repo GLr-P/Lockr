@@ -60,7 +60,28 @@ export interface TopPlayer {
   tier: number // rank tier, -1 unknown
   subrank: number
   score: number
+  parts: ScoreParts // standard scores behind the score, so the weights can change without reloading
 }
+
+export type ScoreKey = 'rank' | 'winRate' | 'damage' | 'kda' | 'souls' | 'games' | 'leaderboard'
+export type ScoreParts = Record<ScoreKey, number>
+export const SCORE_WEIGHTS = [
+  { key: 'rank', label: 'Rank', hint: "The player's rank (badge)", def: 35 },
+  { key: 'winRate', label: 'Win rate', hint: 'Win rate on the hero, pulled toward average when games are few', def: 30 },
+  { key: 'damage', label: 'Damage', hint: 'Player damage per minute', def: 10 },
+  { key: 'kda', label: 'KDA', hint: '(Kills + assists) / deaths', def: 10 },
+  { key: 'souls', label: 'Souls', hint: 'Souls per minute', def: 5 },
+  { key: 'games', label: 'Games played', hint: 'More games on the hero', def: 5 },
+  { key: 'leaderboard', label: 'Leaderboard place', hint: 'Bonus for being on the hero leaderboard (top 100), more for higher places', def: 100 },
+] as const satisfies readonly { key: ScoreKey; label: string; hint: string; def: number }[]
+
+/** Combined score with weights 0-100 (leaderboard: 100 = up to +1). */
+export function scoreWith(parts: ScoreParts, w: Record<ScoreKey, number>): number {
+  let s = 0
+  for (const k of Object.keys(parts) as ScoreKey[]) s += (w[k] / 100) * parts[k]
+  return s
+}
+const DEFAULT_WEIGHTS = Object.fromEntries(SCORE_WEIGHTS.map((d) => [d.key, d.def])) as Record<ScoreKey, number>
 
 /**
  * Valve's leaderboards come live from Steam and sometimes fail. Each one is saved in the browser, so a failure falls back
@@ -193,19 +214,20 @@ export async function topPlayers(s: Scope, region: Region): Promise<TopPlayer[]>
   const zGames = z(players.map((x) => Math.log(x.matches)))
 
   const top = players
-    .map((x, i) => ({
-      ...x,
-      score:
-        0.3 * zWr[i] +
-        0.35 * zBadge[i] +
-        0.1 * zDmg[i] +
-        0.1 * zKda[i] +
-        0.05 * zSouls[i] +
-        0.05 * zGames[i] +
-        (x.leaderboardRank ? 1 - (x.leaderboardRank - 1) / 100 : 0),
-    }))
+    .map((x, i) => {
+      const parts: ScoreParts = {
+        winRate: zWr[i],
+        rank: zBadge[i],
+        damage: zDmg[i],
+        kda: zKda[i],
+        souls: zSouls[i],
+        games: zGames[i],
+        leaderboard: x.leaderboardRank ? 1 - (x.leaderboardRank - 1) / 100 : 0,
+      }
+      return { ...x, parts, score: scoreWith(parts, DEFAULT_WEIGHTS) }
+    })
     .sort((a, b) => b.score - a.score)
-    .slice(0, 60)
+    .slice(0, 300) // everyone can rise to the top with other weights
 
   const [profiles] = await Promise.all([steamProfiles(top.map((x) => x.accountId)), loadScene()])
   return top.map((x) => {

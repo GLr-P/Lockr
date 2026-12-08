@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Bar, ItemCell, MIN_SAMPLE, Seg, Th, useLoad } from './BuildExplorer'
 import type { Assets } from './data'
-import { abilityOrders, bestHeroes, leaderboardStatus, maxOrder, playerItems, playerMatchups, REGIONS, topPlayers, type AbilityOrder, type Region, type TopPlayer } from './players'
+import { abilityOrders, bestHeroes, leaderboardStatus, maxOrder, playerItems, playerMatchups, REGIONS, SCORE_WEIGHTS, scoreWith, topPlayers, type AbilityOrder, type Region, type TopPlayer } from './players'
+import { useWeights, WeightsPanel } from './Weights'
 import { knownPlayer, PRO_CIRCLE_MIN, setLabel, shortEvent } from './known'
 import type { Scope } from './queries'
 import { compact, pct, wilson } from './stats'
@@ -19,7 +20,12 @@ export function TopPlayers({ scope, player, setPlayer }: { scope: Scope; player:
   const [sort, setSort] = useState<SortKey>('score')
   const [count, setCount] = useState(10)
   const plain = useMemo<Scope>(() => ({ ...scope, have: [], enemy: 0 }), [scope.assets, scope.filters, scope.heroId]) // eslint-disable-line react-hooks/exhaustive-deps
-  const list = useLoad(() => topPlayers(plain, region), [plain, region])
+  const raw = useLoad(() => topPlayers(plain, region), [plain, region])
+  const weights = useWeights('lockr:top-weights', SCORE_WEIGHTS)
+  const list = useMemo(
+    () => ({ ...raw, data: raw.data?.map((p) => ({ ...p, score: scoreWith(p.parts, weights.w) })) ?? null }),
+    [raw, weights.w],
+  )
 
   const shown = useMemo(() => {
     if (!list.data) return []
@@ -47,6 +53,7 @@ export function TopPlayers({ scope, player, setPlayer }: { scope: Scope; player:
         Score mixes the player's rank, win rate (pulled toward average when games are few), damage, KDA, souls, games played and the hero leaderboard place.
         Players need at least 15 games on the hero in the chosen time window. Click a column to rank by it instead.
       </p>
+      <WeightsPanel defs={SCORE_WEIGHTS} weights={weights} title="Change how the score is weighted" />
       {list.data && !leaderboardStatus.failed && leaderboardStatus.oldCopyAt > 0 && (
         <p className="muted small">Valve's leaderboards didn't load just now, so places and tags come from the copy saved {ago(leaderboardStatus.oldCopyAt)}.</p>
       )}
@@ -186,7 +193,7 @@ export function GroupBuild({ scope, ids, games }: { scope: Scope; ids: number[];
   )
 }
 
-function AbilityOrders({ assets, orders, limit = 5 }: { assets: Assets; orders: AbilityOrder[]; limit?: number }) {
+export function AbilityOrders({ assets, orders, limit = 5 }: { assets: Assets; orders: AbilityOrder[]; limit?: number }) {
   // Group full sequences by the order abilities were maxed: that's the decision players actually make.
   const groups = new Map<string, { max: number[]; seq: number[]; wins: number; matches: number }>()
   for (const o of orders) {

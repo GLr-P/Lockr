@@ -623,3 +623,157 @@ td.result {
 a.button {
   text-decoration: none;
 }
+
+/* weights */
+.weights {
+  margin: 8px 0 12px;
+}
+.weights summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.weightgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 6px 18px;
+  margin: 8px 0 4px;
+}
+.weightgrid label {
+  display: grid;
+  grid-template-columns: 120px 1fr 32px;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.weightgrid input {
+  accent-color: var(--accent);
+}
+.weightgrid .num {
+  text-align: right;
+  color: var(--muted);
+}
+
+/* build helper */
+.enemypick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  margin: 8px 0;
+}
+.enemypick .small {
+  margin-right: 6px;
+}
+.mini {
+  padding: 0;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel);
+  opacity: 0.55;
+  cursor: pointer;
+}
+.mini img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 4px;
+}
+.mini:hover,
+.mini.on {
+  opacity: 1;
+}
+.mini.on {
+  border-color: var(--bad);
+  box-shadow: 0 0 0 1px var(--bad);
+}
+.stages {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+  margin: 10px 0 18px;
+}
+.stage {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.stage h4 {
+  margin: 0 0 8px;
+}
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+.pick img {
+  width: 34px;
+  height: 34px;
+  border-radius: 5px;
+  border: 2px solid var(--line);
+  background: #000;
+}
+.pick.slot-weapon img,
+.alts img.slot-weapon {
+  border-color: var(--weapon);
+}
+.pick.slot-vitality img,
+.alts img.slot-vitality {
+  border-color: var(--vitality);
+}
+.pick.slot-spirit img,
+.alts img.slot-spirit {
+  border-color: var(--spirit);
+}
+.alts {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+.alts img {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  border: 2px solid var(--line);
+  background: #000;
+}
+.counterlist {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 2px 16px;
+}
+.inlinehero {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  vertical-align: -6px;
+  margin-right: 3px;
+}
+
+/* analysis */
+ul.plain {
+  margin: 4px 0 10px;
+  padding-left: 18px;
+}
+.diffbar {
+  display: inline-block;
+  height: 6px;
+  margin-left: 8px;
+  border-radius: 3px;
+  vertical-align: middle;
+}
+.diffbar.up {
+  background: var(--good);
+}
+.diffbar.down {
+  background: var(--bad);
+}
+.weeks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
