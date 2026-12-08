@@ -1,13 +1,21 @@
 {
   "name": "lockr",
+  "productName": "Lockr",
+  "description": "Deadlock build research and match uploader",
+  "author": "GLr-P",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
+  "main": "out/main/main.cjs",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "app:build": "tsc -b && vite build --base / --outDir out/renderer --emptyOutDir && vite build --config vite.desktop.config.ts",
+    "app": "npm run app:build && electron .",
+    "dist": "npm run app:build && electron-builder --win nsis --publish never",
+    "icon": "node scripts/make-icon.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",
@@ -18,8 +26,56 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "oxlint": "^1.94.0",
     "typescript": "~7.0.2",
     "vite": "^8.4.0"
+  },
+  "allowScripts": {
+    "electron@45.6.1": true,
+    "electron-winstaller": false
+  },
+  "build": {
+    "appId": "com.glr-p.lockr",
+    "productName": "Lockr",
+    "directories": {
+      "output": "release",
+      "buildResources": "resources"
+    },
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources",
+        "to": "resources"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "resources/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Lockr",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "installerIcon": "resources/icon.ico",
+      "uninstallerIcon": "resources/icon.ico",
+      "artifactName": "Lockr-Setup-${version}.exe"
+    }
   }
 }

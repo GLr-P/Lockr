@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import type { UploaderStatus } from './desktopBridge'
 import { saltsIn, saltsInFiles, sendSalts, sentBefore, uniqueSalts, type Salt } from './salts'
 
 const CACHE_PATH = 'C:\\Program Files (x86)\\Steam\\appcache\\httpcache'
+const APP_DOWNLOAD = 'https://github.com/GLr-P/Lockr/releases/latest'
 const SETUP_EXE = 'https://github.com/deadlock-api/deadlock-api-ingest/releases/latest/download/deadlock-api-ingest-setup.exe'
 
 type State =
@@ -42,8 +44,26 @@ export function Upload() {
         account or PC.
       </p>
 
+      {window.lockrDesktop ? (
+        <DesktopUploader />
+      ) : (
+        <section className="detailbox">
+          <h3>Lockr for Windows (recommended)</h3>
+          <p className="muted small">
+            The same site as an app, with a built-in uploader: it sits in the tray and sends every match Steam saves, with no extra
+            steps. It only reads Steam's download cache, nothing from the game or your Steam login.
+          </p>
+          <p>
+            <a className="button" href={APP_DOWNLOAD} target="_blank" rel="noreferrer">
+              Download Lockr for Windows
+            </a>{' '}
+            <span className="muted small">Lockr-Setup.exe. Not code-signed: if SmartScreen appears, More info, then Run anyway.</span>
+          </p>
+        </section>
+      )}
+
       <section className="detailbox">
-        <h3>Automatic (recommended)</h3>
+        <h3>{window.lockrDesktop ? 'Also catch friends' : 'Automatic, from the community project'}</h3>
         <p className="muted small">A small background program from the same community project uploads every match you play or watch.</p>
         <ol>
           <li>
@@ -144,5 +164,72 @@ function Result({ files, matches, fresh, sent, error }: { files: number; matches
       )}
       <p className="muted small">Match ids: {matches.slice(0, 30).join(', ')}{matches.length > 30 && ` and ${matches.length - 30} more`}</p>
     </div>
+  )
+}
+
+const ago = (t: number) => {
+  const m = Math.round((Date.now() - t) / 60_000)
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`
+}
+
+/** In the Windows app: the background uploader's state and switches. */
+function DesktopUploader() {
+  const desk = window.lockrDesktop!
+  const [s, setS] = useState<UploaderStatus>()
+  const [, tick] = useState(0)
+  useEffect(() => {
+    void desk.status().then(setS)
+    const off = desk.onStatus(setS)
+    const t = setInterval(() => tick((n) => n + 1), 30_000) // keeps "x min ago" current
+    return () => (off(), clearInterval(t))
+  }, [desk])
+  if (!s) return null
+
+  return (
+    <section className="detailbox">
+      <h3>Automatic upload (this app)</h3>
+      {s.update && (
+        <p className="good small">
+          Lockr {s.update.version} is out.{' '}
+          <a href={s.update.url} target="_blank" rel="noreferrer">
+            Download it
+          </a>
+        </p>
+      )}
+      <label className="check">
+        <input type="checkbox" checked={s.autoUpload} onChange={(e) => void desk.set('autoUpload', e.target.checked)} /> Upload new matches
+        in the background (keeps running in the tray when the window is closed)
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={s.startWithWindows} onChange={(e) => void desk.set('startWithWindows', e.target.checked)} /> Start
+        with Windows
+      </label>
+      <p className={s.error ? 'error small' : 'muted small'}>
+        {s.scanning
+          ? 'Reading the Steam cache…'
+          : s.error
+            ? s.error
+            : s.lastScan
+              ? `Last checked ${ago(s.lastScan)}. ${s.matchesSent} matches sent from this PC.`
+              : 'Not checked yet.'}{' '}
+        {s.lastSend && !s.scanning && `Last upload: ${s.lastSend.matches.length} match${s.lastSend.matches.length === 1 ? '' : 'es'}, ${ago(s.lastSend.at)}.`}
+      </p>
+      <p>
+        <button disabled={s.scanning} onClick={() => void desk.scanNow().then(setS)}>
+          Upload now
+        </button>{' '}
+        <button className="link" onClick={() => void desk.chooseFolder().then(setS)}>
+          change folder
+        </button>{' '}
+        <span className="muted small">
+          <code>{s.cacheDir}</code>
+        </span>
+      </p>
+      <p className="muted small">
+        Steam saves a link for every Deadlock match you open in the game (your match history, replays). The app checks for new ones
+        when Steam writes them and every 10 minutes, and sends only the match ids and keys. Open your recent matches in the game so
+        Steam has them. Lockr {s.version}.
+      </p>
+    </section>
   )
 }

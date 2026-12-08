@@ -8,6 +8,8 @@ Deadlock build research web app. Hub docs: `../ABOUTME.md`, `../Information/PLAN
 - `npm run dev`: dev server at http://localhost:5173/Lockr/ (hub `.claude/launch.json` name `lockr`)
 - `npm run build`: typecheck (tsgo) + build to `dist/`
 - Push to `main` deploys to https://glr-p.github.io/Lockr/ (`.github/workflows/pages.yml`)
+- Windows app: `npm run app` (build + run), `npm run dist` (installer in `release/`). Release = bump `version` in package.json, push tag `vX.Y.Z`: `.github/workflows/release.yml` builds and attaches the installer.
+- App test run (off-screen, no real upload, own data folder): env `LOCKR_DRY_RUN=1 LOCKR_CACHE_DIR=<fake cache> LOCKR_SHOT=<png> LOCKR_SHOT_HASH=#tab=upload`, arg `--user-data-dir=<tmp>`; unset `ELECTRON_RUN_AS_NODE`. capturePage sometimes fails once (UnknownVizError): rerun.
 
 ## Architecture
 
@@ -20,6 +22,7 @@ Deadlock build research web app. Hub docs: `../ABOUTME.md`, `../Information/PLAN
 - `src/salts.ts` + `src/Upload.tsx`: Upload tab (Steam httpcache replay links → POST /v1/matches/salts, batches of 1000). `getSaved` in api.ts keeps leaderboards in localStorage (fresh 1 h, fallback 7 days).
 - `src/me.ts` + `src/MeFriends.tsx`: saved players (localStorage `lockr:players`, `lockr:me`), match history (match_mode 1 unranked, 4 ranked; win = match_result === player_team), enemies, mates.
 - Known pros/streamers: `src/known.ts` merges `src/scene.json` (generated: `node scripts/known-players.mjs`, Liquipedia player pages + tournament rosters, about 4 min, rerun now and then; lazy-loaded), `src/known-extra.json` (hand-checked, e.g. streamers not on Liquipedia: add only with evidence such as many pro Steam friends) and user labels (localStorage).
+- Windows app (`desktop/`): `main.ts` serves `out/renderer` on `lockr://app/`, tray, close-to-tray, start with Windows (`--hidden`), update notice from GitHub releases. `uploader.ts` reads the Steam httpcache (path from registry) on folder change + every 10 min, sends only unseen salts (state in userData `uploader.json`). `preload.ts` exposes `window.lockrDesktop` (types in `src/desktopBridge.ts`); the Upload tab shows its controls. `src/saltParse.ts` is shared by site and app (no imports).
 - Hero + chosen items live in the URL hash so builds can be shared. Filters persist in localStorage.
 
 ## Rules

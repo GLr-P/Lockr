@@ -1,0 +1,32 @@
+# Builds the Windows installer on GitHub's Windows machines when a version tag (v*) is pushed, and attaches it to
+# that tag's GitHub release (created if missing). Not code-signed.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run dist
+      - name: Attach the installer to the release
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --title "Lockr $tag" --notes "Windows installer below (Lockr-Setup-*.exe)."
+          gh release upload "$tag" release/Lockr-Setup-*.exe --clobber

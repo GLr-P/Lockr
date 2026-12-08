@@ -610,3 +610,16 @@ td.result {
   opacity: 0.5;
   cursor: default;
 }
+
+.check {
+  display: block;
+  margin: 6px 0;
+  cursor: pointer;
+}
+.check input {
+  margin-right: 6px;
+  vertical-align: -2px;
+}
+a.button {
+  text-decoration: none;
+}
