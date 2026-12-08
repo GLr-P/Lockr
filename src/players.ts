@@ -1,5 +1,5 @@
 // Queries and scoring for players: top players per hero, Steam names, ranks, per-player breakdowns.
-import { get, type Params } from './api'
+import { get, getSaved, type Params } from './api'
 import { filterParams } from './data'
 import { loadScene, proFriends } from './known'
 import type { Scope } from './queries'
@@ -62,11 +62,26 @@ export interface TopPlayer {
   score: number
 }
 
-/** Valve's leaderboards come live from Steam and sometimes fail; the page says so instead of silently missing tags. */
-export const leaderboardStatus = { failed: false }
-function leaderboardFailed(): { entries: LeaderRow[] } {
-  leaderboardStatus.failed = true
-  return { entries: [] }
+/**
+ * Valve's leaderboards come live from Steam and sometimes fail. Each one is saved in the browser, so a failure falls back
+ * to the last copy (up to a week old); the page says when it shows an old copy or none.
+ */
+export const leaderboardStatus = { failed: false, oldCopyAt: 0 }
+const HOUR = 3600_000
+async function leaderboard(path: string): Promise<{ entries: LeaderRow[] }> {
+  try {
+    const { data, savedAt } = await getSaved<{ entries: LeaderRow[] }>(path, (d) => ({
+      // keep only what's used, and drop names too common to match (most of the size)
+      entries: d.entries
+        .filter((e) => e.possible_account_ids.length <= MAX_NAME_ACCOUNTS)
+        .map((e) => ({ account_name: e.account_name, possible_account_ids: e.possible_account_ids, rank: e.rank })),
+    }))
+    if (Date.now() - savedAt > HOUR && (!leaderboardStatus.oldCopyAt || savedAt < leaderboardStatus.oldCopyAt)) leaderboardStatus.oldCopyAt = savedAt
+    return data
+  } catch {
+    leaderboardStatus.failed = true
+    return { entries: [] }
+  }
 }
 
 export const MIN_PLAYER_MATCHES = 15
@@ -100,6 +115,7 @@ async function ranks(ids: number[]): Promise<Map<number, RankRow>> {
  */
 export async function topPlayers(s: Scope, region: Region): Promise<TopPlayer[]> {
   leaderboardStatus.failed = false
+  leaderboardStatus.oldCopyAt = 0
   const p = filterParams(s.filters, s.assets)
   const board = (sort_by: string, extra: Params = {}) =>
     get<ScoreRow[]>('/v1/analytics/scoreboards/players', { ...p, hero_id: s.heroId, sort_by, min_matches: MIN_PLAYER_MATCHES, limit: 120, ...extra })
@@ -110,8 +126,8 @@ export async function topPlayers(s: Scope, region: Region): Promise<TopPlayer[]>
     board('matches'),
     board('winrate'),
     high ? board('matches', { min_average_badge: highMin }) : Promise.resolve([] as ScoreRow[]),
-    get<{ entries: LeaderRow[] }>(`/v1/leaderboard/${region}/${s.heroId}`).catch(leaderboardFailed),
-    get<{ entries: LeaderRow[] }>(`/v1/leaderboard/${region}`).catch(leaderboardFailed),
+    leaderboard(`/v1/leaderboard/${region}/${s.heroId}`),
+    leaderboard(`/v1/leaderboard/${region}`),
   ])
   const overallRank = new Map<number, number>()
   for (const e of overall.entries)
@@ -226,7 +242,7 @@ export async function bestHeroes(s: Scope, accountId: number, region: Region): P
   const top = rows.sort((a, b) => b.matches_played - a.matches_played).slice(0, 6)
   return Promise.all(
     top.map(async (r) => {
-      const lb = await get<{ entries: LeaderRow[] }>(`/v1/leaderboard/${region}/${r.hero_id}`).catch(leaderboardFailed)
+      const lb = await leaderboard(`/v1/leaderboard/${region}/${r.hero_id}`)
       const e = lb.entries.find((x) => x.possible_account_ids.length <= MAX_NAME_ACCOUNTS && x.possible_account_ids.includes(accountId))
       return { heroId: r.hero_id, matches: r.matches_played, wins: r.wins, leaderboardRank: e?.rank ?? 0 }
     }),

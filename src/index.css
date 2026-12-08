@@ -570,3 +570,43 @@ img.mini {
 td.result {
   font-weight: 600;
 }
+
+.upload {
+  max-width: 820px;
+}
+.upload h3 {
+  margin: 0 0 6px;
+}
+.upload section {
+  margin-bottom: 16px;
+}
+.upload ol {
+  padding-left: 20px;
+  line-height: 1.7;
+}
+.upload code {
+  background: rgba(255, 255, 255, 0.06);
+  padding: 1px 5px;
+  border-radius: 4px;
+  user-select: all;
+}
+.upload textarea {
+  width: 100%;
+  margin: 6px 0;
+  background: inherit;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+}
+.button {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #121212;
+  cursor: pointer;
+}
+.button.disabled {
+  opacity: 0.5;
+  cursor: default;
+}

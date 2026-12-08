@@ -73,6 +73,74 @@ export function get<T>(path: string, params: Params = {}): Promise<T> {
   return p as Promise<T>
 }
 
+/** POST JSON (match uploads). Not cached; retried on 429/5xx a few times. */
+export async function post(path: string, body: unknown): Promise<unknown> {
+  for (let attempt = 0; ; attempt++) {
+    await takeSlot()
+    let res: Response
+    try {
+      res = await fetch(BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    } finally {
+      releaseSlot()
+    }
+    if (res.ok) return res.text()
+    if ((res.status === 429 || res.status >= 500) && attempt < 3) {
+      await sleep((Number(res.headers.get('retry-after')) || 3) * 1000)
+      continue
+    }
+    const text = await res.text().catch(() => '')
+    throw new ApiError(res.status, text.slice(0, 300) || res.statusText)
+  }
+}
+
+const SAVED_PREFIX = 'lockr:saved:'
+
+/**
+ * GET kept in localStorage between visits, for data that fails now and then (Valve's leaderboards). A copy younger
+ * than `freshMs` is used without asking; otherwise the API is asked and, if it fails, a copy up to `keepMs` old is used.
+ * `shrink` trims the response before saving. Returns the data and when it was fetched.
+ */
+export async function getSaved<T>(path: string, shrink: (d: T) => T, freshMs = TTL_MS, keepMs = 7 * 86400_000): Promise<{ data: T; savedAt: number }> {
+  const key = SAVED_PREFIX + path
+  let saved: { t: number; d: T } | undefined
+  try {
+    const raw = localStorage.getItem(key)
+    if (raw) saved = JSON.parse(raw) as { t: number; d: T }
+  } catch {
+    /* unreadable copy: fetch */
+  }
+  if (saved && Date.now() - saved.t < freshMs) return { data: saved.d, savedAt: saved.t }
+  try {
+    const data = shrink(await get<T>(path))
+    saveCopy(key, JSON.stringify({ t: Date.now(), d: data }))
+    return { data, savedAt: Date.now() }
+  } catch (e) {
+    if (saved && Date.now() - saved.t < keepMs) return { data: saved.d, savedAt: saved.t }
+    throw e
+  }
+}
+
+function saveCopy(key: string, raw: string) {
+  for (let tries = 0; tries < 20; tries++) {
+    try {
+      localStorage.setItem(key, raw)
+      return
+    } catch {
+      // storage full: drop the oldest saved copy and try again
+      let oldest: string | undefined
+      let oldestT = Infinity
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i)
+        if (!k?.startsWith(SAVED_PREFIX) || k === key) continue
+        const t = Number(/"t":(\d+)/.exec(localStorage.getItem(k) ?? '')?.[1] ?? 0)
+        if (t < oldestT) (oldestT = t), (oldest = k)
+      }
+      if (!oldest) return
+      localStorage.removeItem(oldest)
+    }
+  }
+}
+
 function readStored(url: string): unknown {
   try {
     const raw = sessionStorage.getItem('api:' + url)

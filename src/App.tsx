@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { BuildExplorer, Seg } from './BuildExplorer'
+import { Upload } from './Upload'
 import { MeFriends } from './MeFriends'
 import { TopPlayers } from './TopPlayers'
 import { defaultFilters, loadAssets, type Assets, type Filters } from './data'
@@ -12,7 +13,7 @@ interface Route {
   player: number
   friend: number
 }
-type Tab = 'builds' | 'top' | 'me'
+type Tab = 'builds' | 'top' | 'me' | 'upload'
 
 // The hero and chosen items live in the address (#hero=1&have=2,3) so a build can be shared as a link.
 function readRoute(): Route {
@@ -21,7 +22,7 @@ function readRoute(): Route {
     heroId: Number(q.get('hero')) || 0,
     have: (q.get('have') ?? '').split(',').map(Number).filter(Boolean),
     enemy: Number(q.get('vs')) || 0,
-    tab: q.get('tab') === 'top' ? 'top' : q.get('tab') === 'me' ? 'me' : 'builds',
+    tab: (['top', 'me', 'upload'] as const).find((t) => t === q.get('tab')) ?? 'builds',
     friend: Number(q.get('f')) || 0,
     player: Number(q.get('p')) || 0,
   }
@@ -76,11 +77,11 @@ export default function App() {
         <h1>Lockr</h1>
         <span className="muted">Deadlock build research</span>
         <nav>
-          <Seg value={route.tab} onChange={(tab) => setRoute({ ...route, tab })} options={[['builds', 'Builds'], ['top', 'Top players'], ['me', 'Me & friends']]} />
+          <Seg value={route.tab} onChange={(tab) => setRoute({ ...route, tab })} options={[['builds', 'Builds'], ['top', 'Top players'], ['me', 'Me & friends'], ['upload', 'Upload']]} />
         </nav>
       </header>
 
-      {route.tab !== 'me' && (
+      {route.tab !== 'me' && route.tab !== 'upload' && (
       <div className="heroes">
         {assets.heroes.map((h) => (
           <button
@@ -96,6 +97,7 @@ export default function App() {
 
       )}
 
+      {route.tab !== 'upload' && (
       <div className="toolbar filters">
         <Seg value={filters.window} onChange={setF('window')} options={[['7d', '7 days'], ['14d', '2 weeks'], ['30d', 'Month'], ['patch', 'Since update']]} />
         <Seg value={filters.mode} onChange={setF('mode')} options={[['all', 'All'], ['ranked', 'Ranked'], ['unranked', 'Unranked']]} />
@@ -120,8 +122,11 @@ export default function App() {
         </label>
         )}
       </div>
+      )}
 
-      {route.tab === 'me' ? (
+      {route.tab === 'upload' ? (
+        <Upload />
+      ) : route.tab === 'me' ? (
         <MeFriends assets={assets} filters={filters} player={route.friend} setPlayer={(friend) => setRoute({ ...route, friend })} />
       ) : hero && route.tab === 'top' ? (
         <TopPlayers

@@ -8,6 +8,11 @@ import { compact, pct, wilson } from './stats'
 
 type SortKey = 'score' | 'fairWinRate' | 'matches' | 'damagePerMin' | 'kda' | 'leaderboardRank'
 
+const ago = (t: number) => {
+  const h = (Date.now() - t) / 3600_000
+  return h < 24 ? `${Math.max(1, Math.round(h))} h ago` : `${Math.round(h / 24)} days ago`
+}
+
 export function TopPlayers({ scope, player, setPlayer }: { scope: Scope; player: number; setPlayer: (id: number) => void }) {
   const { assets } = scope
   const [region, setRegion] = useState<Region>(() => (localStorage.getItem('lockr:region') as Region) || 'NAmerica')
@@ -42,6 +47,9 @@ export function TopPlayers({ scope, player, setPlayer }: { scope: Scope; player:
         Score mixes the player's rank, win rate (pulled toward average when games are few), damage, KDA, souls, games played and the hero leaderboard place.
         Players need at least 15 games on the hero in the chosen time window. Click a column to rank by it instead.
       </p>
+      {list.data && !leaderboardStatus.failed && leaderboardStatus.oldCopyAt > 0 && (
+        <p className="muted small">Valve's leaderboards didn't load just now, so places and tags come from the copy saved {ago(leaderboardStatus.oldCopyAt)}.</p>
+      )}
       {list.data && leaderboardStatus.failed && (
         <p className="error small">Valve's leaderboards didn't load (the data source couldn't reach Steam), so leaderboard places and tags are missing. Try again in a few minutes.</p>
       )}
