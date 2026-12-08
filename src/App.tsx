@@ -1,0 +1,118 @@
+import { useEffect, useState } from 'react'
+import { BuildExplorer, Seg } from './BuildExplorer'
+import { defaultFilters, loadAssets, type Assets, type Filters } from './data'
+
+interface Route {
+  heroId: number
+  have: number[]
+}
+
+// The hero and chosen items live in the address (#hero=1&have=2,3) so a build can be shared as a link.
+function readRoute(): Route {
+  const q = new URLSearchParams(location.hash.slice(1))
+  return {
+    heroId: Number(q.get('hero')) || 0,
+    have: (q.get('have') ?? '').split(',').map(Number).filter(Boolean),
+  }
+}
+function writeRoute(r: Route) {
+  const q = new URLSearchParams()
+  if (r.heroId) q.set('hero', String(r.heroId))
+  if (r.have.length) q.set('have', r.have.join(','))
+  history.replaceState(null, '', `#${q.toString().replace(/%2C/g, ',')}`)
+}
+
+const FILTERS_KEY = 'lockr:filters'
+function loadFilters(): Filters {
+  try {
+    return { ...defaultFilters, ...JSON.parse(localStorage.getItem(FILTERS_KEY) ?? '{}') }
+  } catch {
+    return defaultFilters
+  }
+}
+
+export default function App() {
+  const [assets, setAssets] = useState<Assets | null>(null)
+  const [error, setError] = useState('')
+  const [route, setRoute] = useState<Route>(readRoute)
+  const [filters, setFilters] = useState<Filters>(loadFilters)
+
+  useEffect(() => {
+    loadAssets().then(setAssets, (e: Error) => setError(e.message))
+  }, [])
+  useEffect(() => writeRoute(route), [route])
+  useEffect(() => {
+    const onHash = () => setRoute(readRoute())
+    addEventListener('hashchange', onHash)
+    return () => removeEventListener('hashchange', onHash)
+  }, [])
+  useEffect(() => localStorage.setItem(FILTERS_KEY, JSON.stringify(filters)), [filters])
+
+  const setF = <K extends keyof Filters>(k: K) => (v: Filters[K]) => setFilters((f) => ({ ...f, [k]: v }))
+
+  if (error) return <p className="error page">Couldn't reach the Deadlock API: {error}</p>
+  if (!assets) return <p className="muted page">Loading heroes and items…</p>
+
+  const hero = assets.heroById.get(route.heroId)
+
+  return (
+    <div className="page">
+      <header>
+        <h1>Lockr</h1>
+        <span className="muted">Deadlock build research</span>
+      </header>
+
+      <div className="heroes">
+        {assets.heroes.map((h) => (
+          <button
+            key={h.id}
+            className={h.id === route.heroId ? 'hero on' : 'hero'}
+            title={h.name}
+            onClick={() => setRoute({ heroId: h.id, have: h.id === route.heroId ? route.have : [] })}
+          >
+            <img src={h.icon} alt={h.name} />
+          </button>
+        ))}
+      </div>
+
+      <div className="toolbar filters">
+        <Seg value={filters.window} onChange={setF('window')} options={[['7d', '7 days'], ['14d', '2 weeks'], ['30d', 'Month'], ['patch', 'Since update']]} />
+        <Seg value={filters.mode} onChange={setF('mode')} options={[['all', 'All'], ['ranked', 'Ranked'], ['unranked', 'Unranked']]} />
+        <label>
+          Rank
+          <select value={filters.minTier} onChange={(e) => setF('minTier')(Number(e.target.value))}>
+            {assets.ranks.map((r) => (
+              <option key={r.tier} value={r.tier} disabled={r.tier > filters.maxTier}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+          to
+          <select value={filters.maxTier} onChange={(e) => setF('maxTier')(Number(e.target.value))}>
+            {assets.ranks.map((r) => (
+              <option key={r.tier} value={r.tier} disabled={r.tier < filters.minTier}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {hero ? (
+        <BuildExplorer
+          assets={assets}
+          filters={filters}
+          heroId={hero.id}
+          have={route.have}
+          setHave={(have) => setRoute({ ...route, have })}
+        />
+      ) : (
+        <p className="muted">Pick a hero.</p>
+      )}
+
+      <footer className="muted small">
+        Data: <a href="https://deadlock-api.com">Deadlock API</a> (community, not Valve). Only matches someone uploaded are counted.
+      </footer>
+    </div>
+  )
+}

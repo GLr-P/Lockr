@@ -1,0 +1,25 @@
+# Lockr (code)
+
+Deadlock build research web app. Hub docs: `../ABOUTME.md`, `../Information/PLAN.md` (phases), `../Research/data-sources.md`
+(every API endpoint we use, limits, how matches get ingested).
+
+## Commands
+
+- `npm run dev`: dev server at http://localhost:5173/Lockr/ (hub `.claude/launch.json` name `lockr`)
+- `npm run build`: typecheck (tsgo) + build to `dist/`
+- Push to `main` deploys to https://glr-p.github.io/Lockr/ (`.github/workflows/pages.yml`)
+
+## Architecture
+
+- Static Vite + React + TS. No server; the browser calls https://api.deadlock-api.com (CORS open, no key).
+- `src/api.ts`: the only place that fetches. Dedupes, caches 1 h (memory + sessionStorage), max 4 in flight, retries 429/503 with Retry-After.
+- `src/data.ts`: heroes/items/ranks assets, `Filters` → API params (`filterParams`; timestamps rounded to the UTC day so the API cache hits).
+- `src/stats.ts`: Wilson interval, item rows (pick rate, win rate, delta, "sure delta" = low end of 95% range − base).
+- `src/BuildExplorer.tsx`: item table; clicking items adds them to `include_item_ids` (next-item explorer).
+- Hero + chosen items live in the URL hash so builds can be shared. Filters persist in localStorage.
+
+## Rules
+
+- Keep API calls cheap: narrow filters, never loop many uncached analytics queries.
+- Always show sample sizes; fade low-sample rows.
+- Generic wording; friends' Steam IDs only in the user's own browser storage.
