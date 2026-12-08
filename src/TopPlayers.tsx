@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Bar, ItemCell, MIN_SAMPLE, Seg, Th, useLoad } from './BuildExplorer'
 import type { Assets } from './data'
 import { abilityOrders, maxOrder, playerItems, playerMatchups, REGIONS, topPlayers, type AbilityOrder, type Region, type TopPlayer } from './players'
-import { knownPlayer, PRO_CIRCLE_MIN, setLabel } from './known'
+import { knownPlayer, PRO_CIRCLE_MIN, setLabel, shortEvent } from './known'
 import type { Scope } from './queries'
 import { compact, pct, wilson } from './stats'
 
@@ -81,7 +81,7 @@ export function TopPlayers({ scope, player, setPlayer }: { scope: Scope; player:
                   <td className="who">
                     {p.avatar && <img src={p.avatar} alt="" />}
                     <span>{p.name}</span>
-                    <KnownTag player={p} />
+                    <KnownTag player={p} region={region} />
                   </td>
                   <td>
                     <RankBadge assets={assets} tier={p.tier} subrank={p.subrank} />
@@ -100,7 +100,7 @@ export function TopPlayers({ scope, player, setPlayer }: { scope: Scope; player:
         </div>
       )}
 
-      {selected && <PlayerDetail scope={plain} player={selected} />}
+      {selected && <PlayerDetail scope={plain} player={selected} region={region} />}
 
       {topIds.length > 0 && !selected && (
         <>
@@ -219,7 +219,7 @@ function AbilityOrders({ assets, orders, limit = 5 }: { assets: Assets; orders: 
   )
 }
 
-function PlayerDetail({ scope, player }: { scope: Scope; player: TopPlayer }) {
+function PlayerDetail({ scope, player, region }: { scope: Scope; player: TopPlayer; region: Region }) {
   const { assets } = scope
   const ids = useMemo(() => [player.accountId], [player.accountId])
   const matchups = useLoad(() => playerMatchups(scope, player.accountId), [scope, player.accountId])
@@ -232,7 +232,7 @@ function PlayerDetail({ scope, player }: { scope: Scope; player: TopPlayer }) {
       <h2 className="who">
         {player.avatar && <img src={player.avatar} alt="" />}
         {player.name}
-        <KnownTag player={player} />
+        <KnownTag player={player} region={region} />
         {player.profileUrl && (
           <a className="small" href={player.profileUrl} target="_blank" rel="noreferrer">
             Steam profile
@@ -267,26 +267,41 @@ function PlayerDetail({ scope, player }: { scope: Scope; player: TopPlayer }) {
   )
 }
 
-/** (name) for known pros/streamers, or a hint when they're Steam friends with many of them. */
-function KnownTag({ player }: { player: TopPlayer }) {
-  const k = knownPlayer(player.accountId)
-  if (k)
-    return (
-      <span className="known" title={k.source}>
-        {k.name.toLowerCase() !== player.name.toLowerCase() && `(${k.name})`}
-        <span className={`kind kind-${k.kind}`}>{k.kind === 'pro' ? 'Pro player' : k.kind === 'streamer' ? 'Streamer' : 'Your tag'}</span>
-        {k.twitch && (
-          <a href={`https://twitch.tv/${k.twitch}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title="Twitch">
-            twitch
-          </a>
-        )}
-      </span>
-    )
-  const saysStreamer = /\b(ttv|twitch|yt|kick)\b|twitch\.tv/i.test(player.name)
-  const circle = player.proFriends.length >= PRO_CIRCLE_MIN
-  if (!saysStreamer && !circle) return null
+const REGION_SHORT: Record<Region, string> = { NAmerica: 'NA', Europe: 'EU', Asia: 'Asia', SAmerica: 'SA', Oceania: 'OCE' }
+
+/** Who they are: (known name), overall leaderboard place, Pro/Streamer, team, main event, Twitch, pro friends. */
+function KnownTag({ player, region }: { player: TopPlayer; region: Region }) {
+  const k = knownPlayer(player.accountId, player.name, player.proFriends)
+  const saysStreamer = !k && /\b(ttv|twitch|yt|kick)\b|twitch\.tv/i.test(player.name)
+  const circle = !k && player.proFriends.length >= PRO_CIRCLE_MIN
   return (
-    <>
+    <span className="tags">
+      {k && k.name.toLowerCase() !== player.name.toLowerCase() && <span className="known">({k.name})</span>}
+      {player.overallRank > 0 && (
+        <span className={`kind kind-rank${player.overallRank <= 10 ? ' top' : ''}`} title={`Place on the overall ${region} leaderboard`}>
+          #{player.overallRank} {REGION_SHORT[region]}
+        </span>
+      )}
+      {k && (
+        <span className={`kind kind-${k.kind}`} title={k.how}>
+          {k.kind === 'pro' ? 'Pro player' : k.kind === 'streamer' ? 'Streamer' : 'Your tag'}
+        </span>
+      )}
+      {k?.team && (
+        <span className="kind kind-team" title={`Team at their latest tournament (${k.teamDate})`}>
+          {k.team}
+        </span>
+      )}
+      {k?.events?.[0] && (
+        <span className="kind kind-event" title={'Tournaments played: ' + k.events.map(([e, n]) => `${e} ×${n}`).join(', ')}>
+          plays {shortEvent(k.events[0][0])}
+        </span>
+      )}
+      {k?.twitch && (
+        <a className="twitch" href={`https://twitch.tv/${k.twitch}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
+          twitch
+        </a>
+      )}
       {saysStreamer && (
         <span className="kind kind-streamer" title="Their Steam name mentions a streaming site">
           Streamer
@@ -297,14 +312,24 @@ function KnownTag({ player }: { player: TopPlayer }) {
           knows {player.proFriends.length} pros
         </span>
       )}
-    </>
+    </span>
   )
 }
 
 function LabelEditor({ player }: { player: TopPlayer }) {
   const [, redraw] = useState(0)
-  const k = knownPlayer(player.accountId)
-  if (k && !k.mine) return <p className="muted small">Known as {k.name}: {k.source.startsWith('http') ? <a href={k.source} target="_blank" rel="noreferrer">Liquipedia</a> : k.source}</p>
+  const k = knownPlayer(player.accountId, player.name, player.proFriends)
+  if (k && k.how !== 'Your label')
+    return (
+      <p className="muted small">
+        Known as {k.name}: {k.how}.{' '}
+        {k.page && (
+          <a href={`https://liquipedia.net/deadlock/${encodeURIComponent(k.page.replace(/ /g, '_'))}`} target="_blank" rel="noreferrer">
+            Liquipedia
+          </a>
+        )}
+      </p>
+    )
   return (
     <p className="small">
       <button

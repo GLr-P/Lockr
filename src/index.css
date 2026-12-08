@@ -449,3 +449,30 @@ h2.who img {
   background: var(--line);
   color: var(--text);
 }
+.tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.kind-team {
+  background: #1f3330;
+  color: #7fd3c0;
+}
+.kind-event {
+  background: #2a2a2a;
+  color: var(--muted);
+  text-transform: none;
+}
+.kind-rank {
+  background: #3a2a1a;
+  color: #f0b060;
+}
+.kind-rank.top {
+  background: var(--accent);
+  color: #1a1510;
+}
+a.twitch {
+  font-size: 11px;
+  color: #a98be0;
+}

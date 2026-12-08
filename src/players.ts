@@ -1,7 +1,7 @@
 // Queries and scoring for players: top players per hero, Steam names, ranks, per-player breakdowns.
 import { get, type Params } from './api'
 import { filterParams } from './data'
-import { proFriends } from './known'
+import { loadScene, proFriends } from './known'
 import type { Scope } from './queries'
 import type { RawItemStat } from './stats'
 
@@ -56,6 +56,7 @@ export interface TopPlayer {
   damagePerMin: number
   soulsPerMin: number
   leaderboardRank: number // 0 = not on the hero leaderboard
+  overallRank: number // place on the region's overall leaderboard, 0 = not on it
   tier: number // rank tier, -1 unknown
   subrank: number
   score: number
@@ -96,12 +97,16 @@ export async function topPlayers(s: Scope, region: Region): Promise<TopPlayer[]>
   // Also look in high-rank games (Oracle+) unless the rank filter already starts there, so stompers in low ranks don't crowd them out.
   const highMin = Math.max(Number(p.min_average_badge ?? 0), HIGH_BADGE)
   const high = Number(p.max_average_badge ?? 999) >= highMin
-  const [active, winners, highActive, leaders] = await Promise.all([
+  const [active, winners, highActive, leaders, overall] = await Promise.all([
     board('matches'),
     board('winrate'),
     high ? board('matches', { min_average_badge: highMin }) : Promise.resolve([] as ScoreRow[]),
     get<{ entries: LeaderRow[] }>(`/v1/leaderboard/${region}/${s.heroId}`).catch(() => ({ entries: [] as LeaderRow[] })),
+    get<{ entries: LeaderRow[] }>(`/v1/leaderboard/${region}`).catch(() => ({ entries: [] as LeaderRow[] })),
   ])
+  const overallRank = new Map<number, number>()
+  for (const e of overall.entries)
+    if (e.possible_account_ids.length <= 3) for (const id of e.possible_account_ids) if (!overallRank.has(id)) overallRank.set(id, e.rank)
   const lbRank = new Map<number, number>()
   // Leaderboard entries are matched to accounts by name; common names match thousands of accounts, so skip those.
   for (const e of leaders.entries.slice(0, 100))
@@ -147,6 +152,7 @@ export async function topPlayers(s: Scope, region: Region): Promise<TopPlayer[]>
     damagePerMin: r.damage_per_min,
     soulsPerMin: r.networth_per_min,
     leaderboardRank: lbRank.get(r.account_id) ?? 0,
+    overallRank: overallRank.get(r.account_id) ?? 0,
     badge: badgeOf(r.account_id) || unknownBadge,
   }))
   const z = (vals: number[]) => {
@@ -176,7 +182,7 @@ export async function topPlayers(s: Scope, region: Region): Promise<TopPlayer[]>
     .sort((a, b) => b.score - a.score)
     .slice(0, 60)
 
-  const profiles = await steamProfiles(top.map((x) => x.accountId))
+  const [profiles] = await Promise.all([steamProfiles(top.map((x) => x.accountId)), loadScene()])
   return top.map((x) => {
     const pr = profiles.get(x.accountId)
     const rk = rankRows.get(x.accountId)
