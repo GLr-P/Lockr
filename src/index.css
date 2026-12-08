@@ -412,3 +412,40 @@ h2.who img {
 .mu.faded {
   opacity: 0.45;
 }
+.known {
+  color: var(--accent);
+  font-weight: 600;
+  display: inline-flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.known a {
+  font-size: 11px;
+  font-weight: 400;
+  color: #a98be0;
+}
+.circle {
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0 6px;
+}
+.kind {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  border-radius: 3px;
+  padding: 1px 5px;
+  background: #3a3020;
+  color: var(--accent);
+}
+.kind-streamer {
+  background: #2e2440;
+  color: #b99bf0;
+}
+.kind-mine {
+  background: var(--line);
+  color: var(--text);
+}

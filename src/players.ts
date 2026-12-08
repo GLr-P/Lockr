@@ -1,6 +1,7 @@
 // Queries and scoring for players: top players per hero, Steam names, ranks, per-player breakdowns.
 import { get, type Params } from './api'
 import { filterParams } from './data'
+import { proFriends } from './known'
 import type { Scope } from './queries'
 import type { RawItemStat } from './stats'
 
@@ -33,6 +34,7 @@ export interface SteamProfile {
   personaname: string
   avatar: string
   profileurl: string
+  friends?: { account_id: number }[]
 }
 interface RankRow {
   account_id: number
@@ -45,6 +47,7 @@ export interface TopPlayer {
   name: string
   avatar: string
   profileUrl: string
+  proFriends: string[] // known pros/streamers among their Steam friends
   matches: number
   wins: number
   winRate: number
@@ -182,6 +185,7 @@ export async function topPlayers(s: Scope, region: Region): Promise<TopPlayer[]>
       name: pr?.personaname ?? `Player ${x.accountId}`,
       avatar: pr?.avatar ?? '',
       profileUrl: pr?.profileurl ?? '',
+      proFriends: proFriends((pr?.friends ?? []).map((f) => f.account_id)),
       tier: rk && rk.rank > 0 ? rk.rank : -1,
       subrank: rk?.subrank ?? 0,
     }

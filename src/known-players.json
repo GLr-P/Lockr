@@ -1,0 +1,632 @@
+{
+ "5278896": {
+  "name": "empty dreams",
+  "twitch": "emptydreams_",
+  "source": "https://liquipedia.net/deadlock/Empty_dreams"
+ },
+ "17040954": {
+  "name": "TviQ",
+  "twitch": "TviQuE",
+  "source": "https://liquipedia.net/deadlock/TviQ"
+ },
+ "24362522": {
+  "name": "Bischu",
+  "twitch": "bischulol",
+  "source": "https://liquipedia.net/deadlock/Bischu"
+ },
+ "25821887": {
+  "name": "Saiah",
+  "twitch": "saiah",
+  "source": "https://liquipedia.net/deadlock/Saiah"
+ },
+ "32639412": {
+  "name": "KennKan",
+  "twitch": "KennKan",
+  "source": "https://liquipedia.net/deadlock/KennKan"
+ },
+ "35187362": {
+  "name": "Zerggy",
+  "twitch": "Zerggyyyy",
+  "source": "https://liquipedia.net/deadlock/Zerggy"
+ },
+ "39488687": {
+  "name": "Hydration",
+  "twitch": "hydration",
+  "source": "https://liquipedia.net/deadlock/Hydration"
+ },
+ "50835554": {
+  "name": "nicoos",
+  "twitch": "nicooss",
+  "source": "https://liquipedia.net/deadlock/Nicoos"
+ },
+ "54151884": {
+  "name": "TANNER",
+  "source": "https://liquipedia.net/deadlock/TANNER"
+ },
+ "67786731": {
+  "name": "Psycho13",
+  "twitch": "psycho13__",
+  "source": "https://liquipedia.net/deadlock/Psycho13"
+ },
+ "78464743": {
+  "name": "Litz",
+  "twitch": "tasmah6575",
+  "source": "https://liquipedia.net/deadlock/Litz"
+ },
+ "81662458": {
+  "name": "sharyk",
+  "twitch": "sharyk",
+  "source": "https://liquipedia.net/deadlock/Sharyk"
+ },
+ "84769740": {
+  "name": "DiscoVirtuoso",
+  "twitch": "discovirtuoso",
+  "source": "https://liquipedia.net/deadlock/DiscoVirtuoso"
+ },
+ "87241154": {
+  "name": "Hoot",
+  "twitch": "hootdl",
+  "source": "https://liquipedia.net/deadlock/Hoot"
+ },
+ "87624911": {
+  "name": "Deathy",
+  "twitch": "deathydl",
+  "source": "https://liquipedia.net/deadlock/Deathy"
+ },
+ "90400898": {
+  "name": "MaFiN",
+  "twitch": "mafinskrr",
+  "source": "https://liquipedia.net/deadlock/MaFiN"
+ },
+ "91885374": {
+  "name": "KoF31n",
+  "source": "https://liquipedia.net/deadlock/KoF31n"
+ },
+ "96763589": {
+  "name": "blob",
+  "twitch": "blobdl",
+  "source": "https://liquipedia.net/deadlock/Blob"
+ },
+ "97282856": {
+  "name": "SLATTGOD",
+  "source": "https://liquipedia.net/deadlock/SLATTGOD"
+ },
+ "97506421": {
+  "name": "gibz",
+  "twitch": "gibzdl",
+  "source": "https://liquipedia.net/deadlock/Gibz"
+ },
+ "97533101": {
+  "name": "lystic",
+  "twitch": "lystic",
+  "source": "https://liquipedia.net/deadlock/Lystic"
+ },
+ "102312863": {
+  "name": "Spooky",
+  "twitch": "8spooky",
+  "source": "https://liquipedia.net/deadlock/Spooky"
+ },
+ "106189806": {
+  "name": "Sunset",
+  "twitch": "Sunset",
+  "source": "https://liquipedia.net/deadlock/Sunset"
+ },
+ "108601750": {
+  "name": "Gfreek",
+  "source": "https://liquipedia.net/deadlock/Gfreek"
+ },
+ "108672673": {
+  "name": "fishcake",
+  "twitch": "fishcake",
+  "source": "https://liquipedia.net/deadlock/Fishcake"
+ },
+ "108909795": {
+  "name": "Piggy",
+  "twitch": "piggyxdd",
+  "source": "https://liquipedia.net/deadlock/Piggy"
+ },
+ "111200932": {
+  "name": "Jai_Stacked",
+  "twitch": "Jai_Stacked",
+  "source": "https://liquipedia.net/deadlock/Jai_Stacked"
+ },
+ "112724001": {
+  "name": "cantsaymeow",
+  "twitch": "cantsaymeow",
+  "source": "https://liquipedia.net/deadlock/Cantsaymeow"
+ },
+ "114943410": {
+  "name": "Lefaa",
+  "twitch": "lefaawr",
+  "source": "https://liquipedia.net/deadlock/Lefaa"
+ },
+ "119264432": {
+  "name": "xenon",
+  "twitch": "xenonVLR",
+  "source": "https://liquipedia.net/deadlock/Xenon"
+ },
+ "124207225": {
+  "name": "DK92",
+  "source": "https://liquipedia.net/deadlock/DK92"
+ },
+ "124540485": {
+  "name": "arzo",
+  "twitch": "00arzo",
+  "source": "https://liquipedia.net/deadlock/Arzo"
+ },
+ "130143991": {
+  "name": "pyro",
+  "twitch": "pyro_luv",
+  "source": "https://liquipedia.net/deadlock/Pyro"
+ },
+ "131256035": {
+  "name": "xaniya",
+  "twitch": "xaniya",
+  "source": "https://liquipedia.net/deadlock/Xaniya"
+ },
+ "136898005": {
+  "name": "iRezUmi",
+  "source": "https://liquipedia.net/deadlock/IRezUmi"
+ },
+ "139205933": {
+  "name": "Stryde",
+  "source": "https://liquipedia.net/deadlock/Stryde"
+ },
+ "147680253": {
+  "name": "Fragmaz",
+  "twitch": "fragmaz",
+  "source": "https://liquipedia.net/deadlock/Fragmaz"
+ },
+ "163819505": {
+  "name": "Trax",
+  "twitch": "TraxxCSGO",
+  "source": "https://liquipedia.net/deadlock/Trax"
+ },
+ "168768502": {
+  "name": "Adam",
+  "twitch": "adamfromaus",
+  "source": "https://liquipedia.net/deadlock/Adam"
+ },
+ "185598645": {
+  "name": "lorence",
+  "twitch": "1lorence",
+  "source": "https://liquipedia.net/deadlock/Lorence"
+ },
+ "192227354": {
+  "name": "rocker",
+  "twitch": "rockerdl",
+  "source": "https://liquipedia.net/deadlock/Rocker"
+ },
+ "206238595": {
+  "name": "Tol",
+  "source": "https://liquipedia.net/deadlock/Tol"
+ },
+ "207181942": {
+  "name": "alex2y",
+  "twitch": "alexey",
+  "source": "https://liquipedia.net/deadlock/Alex2y"
+ },
+ "217021090": {
+  "name": "SunnyDrive",
+  "twitch": "sunnydrivee",
+  "source": "https://liquipedia.net/deadlock/SunnyDrive"
+ },
+ "223305242": {
+  "name": "oskito",
+  "source": "https://liquipedia.net/deadlock/Oskito"
+ },
+ "225764206": {
+  "name": "Braeden",
+  "twitch": "braedenfps",
+  "source": "https://liquipedia.net/deadlock/Braeden"
+ },
+ "238401462": {
+  "name": "Machinesa",
+  "twitch": "machinesa",
+  "source": "https://liquipedia.net/deadlock/Machine"
+ },
+ "240216615": {
+  "name": "Hardecki",
+  "twitch": "hardecki",
+  "source": "https://liquipedia.net/deadlock/Hardecki"
+ },
+ "244109796": {
+  "name": "JonJon",
+  "twitch": "jonjon69",
+  "source": "https://liquipedia.net/deadlock/JonJon"
+ },
+ "244471627": {
+  "name": "coolcheese",
+  "twitch": "CoolCheese",
+  "source": "https://liquipedia.net/deadlock/Coolcheese"
+ },
+ "246214695": {
+  "name": "fl0z",
+  "source": "https://liquipedia.net/deadlock/Fl0z"
+ },
+ "271562520": {
+  "name": "AVG",
+  "twitch": "AVGdl",
+  "source": "https://liquipedia.net/deadlock/AVG"
+ },
+ "276478676": {
+  "name": "Rayman",
+  "source": "https://liquipedia.net/deadlock/Rayman"
+ },
+ "281768392": {
+  "name": "kapten",
+  "twitch": "kaptendl",
+  "source": "https://liquipedia.net/deadlock/Kapten"
+ },
+ "284870226": {
+  "name": "Jarate",
+  "source": "https://liquipedia.net/deadlock/Jarate"
+ },
+ "288422074": {
+  "name": "Happex",
+  "twitch": "happex",
+  "source": "https://liquipedia.net/deadlock/Happex"
+ },
+ "291902996": {
+  "name": "aidanthedestroye",
+  "twitch": "aidanthedestroye",
+  "source": "https://liquipedia.net/deadlock/Aidanthedestroye"
+ },
+ "298155885": {
+  "name": "together",
+  "twitch": "togetherdl",
+  "source": "https://liquipedia.net/deadlock/Together"
+ },
+ "298305257": {
+  "name": "Dimov",
+  "twitch": "dimov8",
+  "source": "https://liquipedia.net/deadlock/Dimov"
+ },
+ "300373482": {
+  "name": "B3AN",
+  "source": "https://liquipedia.net/deadlock/B3AN"
+ },
+ "308362270": {
+  "name": "Konr",
+  "source": "https://liquipedia.net/deadlock/Konr"
+ },
+ "322867138": {
+  "name": "1Worst",
+  "twitch": "1worst",
+  "source": "https://liquipedia.net/deadlock/1Worst"
+ },
+ "323142724": {
+  "name": "balaclava",
+  "source": "https://liquipedia.net/deadlock/Balaclava"
+ },
+ "327716632": {
+  "name": "1nput",
+  "twitch": "1nput",
+  "source": "https://liquipedia.net/deadlock/1nput"
+ },
+ "329035753": {
+  "name": "Arctic",
+  "source": "https://liquipedia.net/deadlock/Arctic"
+ },
+ "344946432": {
+  "name": "vraic",
+  "twitch": "vraic_",
+  "source": "https://liquipedia.net/deadlock/Vraic"
+ },
+ "369585688": {
+  "name": "shiliu88",
+  "source": "https://liquipedia.net/deadlock/Shiliu88"
+ },
+ "372842684": {
+  "name": "Jamside",
+  "twitch": "jamside",
+  "source": "https://liquipedia.net/deadlock/Jamside"
+ },
+ "385814004": {
+  "name": "MikaelS",
+  "twitch": "mikaels1",
+  "source": "https://liquipedia.net/deadlock/MikaelS"
+ },
+ "388494210": {
+  "name": "Prestis",
+  "twitch": "prestis_",
+  "source": "https://liquipedia.net/deadlock/Prestis"
+ },
+ "394955797": {
+  "name": "Wulfee",
+  "twitch": "wulfee7",
+  "source": "https://liquipedia.net/deadlock/Wulfee"
+ },
+ "400239835": {
+  "name": "fargareko",
+  "twitch": "fargareko",
+  "source": "https://liquipedia.net/deadlock/Fargareko"
+ },
+ "407786402": {
+  "name": "Reyache",
+  "twitch": "reyache",
+  "source": "https://liquipedia.net/deadlock/Reyache"
+ },
+ "409056238": {
+  "name": "saf",
+  "twitch": "safike",
+  "source": "https://liquipedia.net/deadlock/Saf"
+ },
+ "437080332": {
+  "name": "cakef",
+  "source": "https://liquipedia.net/deadlock/Cakef"
+ },
+ "483770846": {
+  "name": "cosmetical",
+  "twitch": "cosmeticall",
+  "source": "https://liquipedia.net/deadlock/Cosmetical"
+ },
+ "487348881": {
+  "name": "fendam",
+  "twitch": "fendam_",
+  "source": "https://liquipedia.net/deadlock/Fendam"
+ },
+ "685742997": {
+  "name": "SUNDAYY",
+  "source": "https://liquipedia.net/deadlock/SUNDAYY"
+ },
+ "752235508": {
+  "name": "Werkom",
+  "twitch": "w3rk0m",
+  "source": "https://liquipedia.net/deadlock/Werkom"
+ },
+ "854531333": {
+  "name": "smeefu",
+  "twitch": "smeefu",
+  "source": "https://liquipedia.net/deadlock/Smeefu"
+ },
+ "864364265": {
+  "name": "wisaster",
+  "twitch": "wisasterjke",
+  "source": "https://liquipedia.net/deadlock/Wisaster"
+ },
+ "888853854": {
+  "name": "ABL",
+  "twitch": "ablkz",
+  "source": "https://liquipedia.net/deadlock/ABL"
+ },
+ "889536589": {
+  "name": "Venial",
+  "twitch": "venialfr",
+  "source": "https://liquipedia.net/deadlock/Venial"
+ },
+ "891136769": {
+  "name": "banw1se19",
+  "twitch": "banw1se19",
+  "source": "https://liquipedia.net/deadlock/Banw1se19"
+ },
+ "895552198": {
+  "name": "fletch",
+  "twitch": "fletchdl",
+  "source": "https://liquipedia.net/deadlock/Fletch"
+ },
+ "906011648": {
+  "name": "sanya_sniper",
+  "twitch": "sanya_sniper2011",
+  "source": "https://liquipedia.net/deadlock/Sanya_sniper"
+ },
+ "907919993": {
+  "name": "Hong",
+  "twitch": "decay012",
+  "source": "https://liquipedia.net/deadlock/Hong"
+ },
+ "911856667": {
+  "name": "obikym",
+  "twitch": "obikym",
+  "source": "https://liquipedia.net/deadlock/Obikym"
+ },
+ "912304652": {
+  "name": "SURGERY",
+  "twitch": "surrgery",
+  "source": "https://liquipedia.net/deadlock/SURGERY"
+ },
+ "914913299": {
+  "name": "Mayonese",
+  "twitch": "mayonesedl",
+  "source": "https://liquipedia.net/deadlock/Mayonese"
+ },
+ "922372943": {
+  "name": "Acts",
+  "source": "https://liquipedia.net/deadlock/Acts"
+ },
+ "924889838": {
+  "name": "weAppp",
+  "twitch": "weAppp9",
+  "source": "https://liquipedia.net/deadlock/WeAppp"
+ },
+ "933135500": {
+  "name": "SUNDAYY",
+  "source": "https://liquipedia.net/deadlock/SUNDAYY"
+ },
+ "969113214": {
+  "name": "Dorian",
+  "twitch": "dorian86_",
+  "source": "https://liquipedia.net/deadlock/Dorian"
+ },
+ "984254212": {
+  "name": "Overseas",
+  "twitch": "overseas00",
+  "source": "https://liquipedia.net/deadlock/Overseas"
+ },
+ "987493690": {
+  "name": "Dexter",
+  "twitch": "dexterrdl",
+  "source": "https://liquipedia.net/deadlock/Dexter"
+ },
+ "1006766222": {
+  "name": "rados",
+  "twitch": "radosdl",
+  "source": "https://liquipedia.net/deadlock/Rados"
+ },
+ "1009703898": {
+  "name": "freemok",
+  "twitch": "freemok2",
+  "source": "https://liquipedia.net/deadlock/Freemok"
+ },
+ "1012333396": {
+  "name": "ayano",
+  "source": "https://liquipedia.net/deadlock/Ayano"
+ },
+ "1030320959": {
+  "name": "LaroKashi",
+  "twitch": "larokashi",
+  "source": "https://liquipedia.net/deadlock/LaroKashi"
+ },
+ "1046192556": {
+  "name": "w3aky",
+  "twitch": "w3aky",
+  "source": "https://liquipedia.net/deadlock/W3aky"
+ },
+ "1049966963": {
+  "name": "DMB",
+  "twitch": "DMB_dl",
+  "source": "https://liquipedia.net/deadlock/DMB"
+ },
+ "1053706881": {
+  "name": "Division",
+  "twitch": "DivisionDL",
+  "source": "https://liquipedia.net/deadlock/Division"
+ },
+ "1055638874": {
+  "name": "saintmxsm",
+  "twitch": "saintmxsm",
+  "source": "https://liquipedia.net/deadlock/Saintmxsm"
+ },
+ "1062664388": {
+  "name": "qult",
+  "twitch": "qult666",
+  "source": "https://liquipedia.net/deadlock/Qult"
+ },
+ "1102298260": {
+  "name": "Inders",
+  "source": "https://liquipedia.net/deadlock/Inders"
+ },
+ "1144439143": {
+  "name": "Piggy",
+  "twitch": "piggyxdd",
+  "source": "https://liquipedia.net/deadlock/Piggy"
+ },
+ "1150831835": {
+  "name": "l1nk",
+  "twitch": "l1nk",
+  "source": "https://liquipedia.net/deadlock/L1nk"
+ },
+ "1164034146": {
+  "name": "Lomein",
+  "twitch": "lomeine",
+  "source": "https://liquipedia.net/deadlock/Lomein"
+ },
+ "1186801441": {
+  "name": "zxcbobi",
+  "twitch": "zxcbobi2011",
+  "source": "https://liquipedia.net/deadlock/Zxcbobi"
+ },
+ "1285605078": {
+  "name": "Goober",
+  "twitch": "goober",
+  "source": "https://liquipedia.net/deadlock/Goober"
+ },
+ "1424351890": {
+  "name": "p1rantel",
+  "source": "https://liquipedia.net/deadlock/P1rantel"
+ },
+ "1444662928": {
+  "name": "Tas",
+  "twitch": "tastheonly",
+  "source": "https://liquipedia.net/deadlock/Tas"
+ },
+ "1477660209": {
+  "name": "League",
+  "twitch": "leaguedl",
+  "source": "https://liquipedia.net/deadlock/League"
+ },
+ "1482863137": {
+  "name": "playa",
+  "twitch": "playadl",
+  "source": "https://liquipedia.net/deadlock/Playa"
+ },
+ "1557303666": {
+  "name": "Ayrien",
+  "source": "https://liquipedia.net/deadlock/Ayrien"
+ },
+ "1591197043": {
+  "name": "Geo",
+  "twitch": "Geoodl",
+  "source": "https://liquipedia.net/deadlock/Geo"
+ },
+ "1631346892": {
+  "name": "Sire",
+  "twitch": "Siredl",
+  "source": "https://liquipedia.net/deadlock/Sire"
+ },
+ "1673876903": {
+  "name": "apacycle",
+  "twitch": "apacycle",
+  "source": "https://liquipedia.net/deadlock/Apacycle"
+ },
+ "1682391475": {
+  "name": "Recon",
+  "twitch": "rreconnn",
+  "source": "https://liquipedia.net/deadlock/Recon"
+ },
+ "1710092569": {
+  "name": "epl1fine",
+  "source": "https://liquipedia.net/deadlock/Epl1fine"
+ },
+ "1730032433": {
+  "name": "Zeno",
+  "source": "https://liquipedia.net/deadlock/Zeno"
+ },
+ "1779852249": {
+  "name": "Sigma",
+  "twitch": "Sigma__0",
+  "source": "https://liquipedia.net/deadlock/Sigma"
+ },
+ "1787356635": {
+  "name": "MazaG",
+  "twitch": "mazagdl",
+  "source": "https://liquipedia.net/deadlock/MazaG"
+ },
+ "1789853208": {
+  "name": "Quig",
+  "twitch": "quigdl",
+  "source": "https://liquipedia.net/deadlock/Quig"
+ },
+ "1810436837": {
+  "name": "Fono",
+  "source": "https://liquipedia.net/deadlock/Fono"
+ },
+ "1834819806": {
+  "name": "ignore",
+  "twitch": "birdring_ow",
+  "source": "https://liquipedia.net/deadlock/Ignore"
+ },
+ "1840902834": {
+  "name": "oses",
+  "twitch": "oses7",
+  "source": "https://liquipedia.net/deadlock/Oses"
+ },
+ "1869028605": {
+  "name": "B3AN",
+  "source": "https://liquipedia.net/deadlock/B3AN"
+ },
+ "1871217631": {
+  "name": "Birdee",
+  "twitch": "birdeeDL",
+  "source": "https://liquipedia.net/deadlock/Birdee"
+ },
+ "1902828658": {
+  "name": "Erebus",
+  "twitch": "erebusdl_",
+  "source": "https://liquipedia.net/deadlock/Erebus"
+ },
+ "1929248273": {
+  "name": "Poppers",
+  "source": "https://liquipedia.net/deadlock/Poppers"
+ }
+}

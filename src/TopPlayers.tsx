@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Bar, ItemCell, MIN_SAMPLE, Seg, Th, useLoad } from './BuildExplorer'
 import type { Assets } from './data'
 import { abilityOrders, maxOrder, playerItems, playerMatchups, REGIONS, topPlayers, type AbilityOrder, type Region, type TopPlayer } from './players'
+import { knownPlayer, PRO_CIRCLE_MIN, setLabel } from './known'
 import type { Scope } from './queries'
 import { compact, pct, wilson } from './stats'
 
@@ -80,6 +81,7 @@ export function TopPlayers({ scope, player, setPlayer }: { scope: Scope; player:
                   <td className="who">
                     {p.avatar && <img src={p.avatar} alt="" />}
                     <span>{p.name}</span>
+                    <KnownTag player={p} />
                   </td>
                   <td>
                     <RankBadge assets={assets} tier={p.tier} subrank={p.subrank} />
@@ -230,12 +232,14 @@ function PlayerDetail({ scope, player }: { scope: Scope; player: TopPlayer }) {
       <h2 className="who">
         {player.avatar && <img src={player.avatar} alt="" />}
         {player.name}
+        <KnownTag player={player} />
         {player.profileUrl && (
           <a className="small" href={player.profileUrl} target="_blank" rel="noreferrer">
             Steam profile
           </a>
         )}
       </h2>
+      <LabelEditor player={player} />
       <p className="muted">
         {player.matches} games on {assets.heroById.get(scope.heroId)?.name}, {pct(player.winRate)} win rate, KDA {player.kda.toFixed(2)}.
       </p>
@@ -260,5 +264,62 @@ function PlayerDetail({ scope, player }: { scope: Scope; player: TopPlayer }) {
       </div>
       <p className="muted small">Green/red: clearly better/worse than their overall win rate on this hero. Faded: under 5 games.</p>
     </div>
+  )
+}
+
+/** (name) for known pros/streamers, or a hint when they're Steam friends with many of them. */
+function KnownTag({ player }: { player: TopPlayer }) {
+  const k = knownPlayer(player.accountId)
+  if (k)
+    return (
+      <span className="known" title={k.source}>
+        {k.name.toLowerCase() !== player.name.toLowerCase() && `(${k.name})`}
+        <span className={`kind kind-${k.kind}`}>{k.kind === 'pro' ? 'Pro player' : k.kind === 'streamer' ? 'Streamer' : 'Your tag'}</span>
+        {k.twitch && (
+          <a href={`https://twitch.tv/${k.twitch}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title="Twitch">
+            twitch
+          </a>
+        )}
+      </span>
+    )
+  const saysStreamer = /\b(ttv|twitch|yt|kick)\b|twitch\.tv/i.test(player.name)
+  const circle = player.proFriends.length >= PRO_CIRCLE_MIN
+  if (!saysStreamer && !circle) return null
+  return (
+    <>
+      {saysStreamer && (
+        <span className="kind kind-streamer" title="Their Steam name mentions a streaming site">
+          Streamer
+        </span>
+      )}
+      {circle && (
+        <span className="circle" title={`Steam friends with: ${player.proFriends.join(', ')}`}>
+          knows {player.proFriends.length} pros
+        </span>
+      )}
+    </>
+  )
+}
+
+function LabelEditor({ player }: { player: TopPlayer }) {
+  const [, redraw] = useState(0)
+  const k = knownPlayer(player.accountId)
+  if (k && !k.mine) return <p className="muted small">Known as {k.name}: {k.source.startsWith('http') ? <a href={k.source} target="_blank" rel="noreferrer">Liquipedia</a> : k.source}</p>
+  return (
+    <p className="small">
+      <button
+        className="link"
+        onClick={() => {
+          const name = prompt('Label this player (e.g. a streamer name). Leave empty to remove.', k?.name ?? '')
+          if (name === null) return
+          setLabel(player.accountId, name)
+          redraw((n) => n + 1)
+          dispatchEvent(new Event('lockr:labels'))
+        }}
+      >
+        {k ? 'Edit your label' : 'Know who this is? Add a label'}
+      </button>
+      <span className="muted"> (saved in this browser only)</span>
+    </p>
   )
 }

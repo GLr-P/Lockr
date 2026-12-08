@@ -16,6 +16,7 @@ Deadlock build research web app. Hub docs: `../ABOUTME.md`, `../Information/PLAN
 - `src/data.ts`: heroes/items/ranks assets, `Filters` → API params (`filterParams`; timestamps rounded to the UTC day so the API cache hits).
 - `src/stats.ts`: Wilson interval, item rows (pick rate, win rate, delta, "sure delta" = low end of 95% range − base).
 - `src/BuildExplorer.tsx`: item table; clicking items adds them to `include_item_ids` (next-item explorer).
+- `src/queries.ts` (build queries), `src/players.ts` + `src/TopPlayers.tsx` (top players: candidate pools, score, player detail).
 - Hero + chosen items live in the URL hash so builds can be shared. Filters persist in localStorage.
 
 ## Rules

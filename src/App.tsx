@@ -133,7 +133,7 @@ export default function App() {
       )}
 
       <footer className="muted small">
-        Data: <a href="https://deadlock-api.com">Deadlock API</a> (community, not Valve). Only matches someone uploaded are counted.
+        Data: <a href="https://deadlock-api.com">Deadlock API</a> (community, not Valve). Pro players from <a href="https://liquipedia.net/deadlock">Liquipedia</a> (CC BY-SA). Only matches someone uploaded are counted.
       </footer>
     </div>
   )
