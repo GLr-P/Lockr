@@ -3,10 +3,10 @@ import type { Assets, Filters, Item } from './data'
 import { baseStats, comboStats, itemStats, timingStats, wpaStats, type Combo, type Scope, type TimingRow, type Wpa } from './queries'
 import { clock, compact, expectedComboWinRate, pct, signedPct, toItemRows, wilson, type ItemRow } from './stats'
 
-const MIN_SAMPLE = 100 // rows with fewer matches are shown faded
+export const MIN_SAMPLE = 100 // rows with fewer matches are shown faded
 
 /** Runs an async loader whenever `deps` change; ignores results that arrive after a newer request. */
-function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data: T | null; error: string } {
+export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): { data: T | null; error: string } {
   const [state, setState] = useState<{ data: T | null; error: string }>({ data: null, error: '' })
   useEffect(() => {
     let live = true
@@ -401,7 +401,7 @@ function CombosView({ scope, onPick }: { scope: Scope; onPick: (ids: number[]) =
 
 /* ---------------- Shared bits ---------------- */
 
-function ItemCell({ item }: { item: Item }) {
+export function ItemCell({ item }: { item: Item }) {
   return (
     <td className={`item slot-${item.slot}`}>
       <img src={item.icon} alt="" loading="lazy" />
@@ -411,7 +411,7 @@ function ItemCell({ item }: { item: Item }) {
   )
 }
 
-function Th<K extends string>({ k, sort, setSort, title, children }: { k: K; sort: K; setSort: (k: K) => void; title?: string; children: React.ReactNode }) {
+export function Th<K extends string>({ k, sort, setSort, title, children }: { k: K; sort: K; setSort: (k: K) => void; title?: string; children: React.ReactNode }) {
   return (
     <th className={`sortable ${sort === k ? 'active' : ''}`} onClick={() => setSort(k)} title={title}>
       {children}
@@ -419,7 +419,7 @@ function Th<K extends string>({ k, sort, setSort, title, children }: { k: K; sor
   )
 }
 
-function Bar({ value }: { value: number }) {
+export function Bar({ value }: { value: number }) {
   return <span className="bar" style={{ width: `${Math.min(100, value * 100) * 0.5}px` }} />
 }
 

@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react'
 import { BuildExplorer, Seg } from './BuildExplorer'
+import { TopPlayers } from './TopPlayers'
 import { defaultFilters, loadAssets, type Assets, type Filters } from './data'
 
 interface Route {
   heroId: number
   have: number[]
   enemy: number
+  tab: Tab
+  player: number
 }
+type Tab = 'builds' | 'top'
 
 // The hero and chosen items live in the address (#hero=1&have=2,3) so a build can be shared as a link.
 function readRoute(): Route {
@@ -15,13 +19,17 @@ function readRoute(): Route {
     heroId: Number(q.get('hero')) || 0,
     have: (q.get('have') ?? '').split(',').map(Number).filter(Boolean),
     enemy: Number(q.get('vs')) || 0,
+    tab: q.get('tab') === 'top' ? 'top' : 'builds',
+    player: Number(q.get('p')) || 0,
   }
 }
 function writeRoute(r: Route) {
   const q = new URLSearchParams()
+  if (r.tab !== 'builds') q.set('tab', r.tab)
   if (r.heroId) q.set('hero', String(r.heroId))
   if (r.have.length) q.set('have', r.have.join(','))
   if (r.enemy) q.set('vs', String(r.enemy))
+  if (r.player) q.set('p', String(r.player))
   history.replaceState(null, '', `#${q.toString().replace(/%2C/g, ',')}`)
 }
 
@@ -63,6 +71,9 @@ export default function App() {
       <header>
         <h1>Lockr</h1>
         <span className="muted">Deadlock build research</span>
+        <nav>
+          <Seg value={route.tab} onChange={(tab) => setRoute({ ...route, tab })} options={[['builds', 'Builds'], ['top', 'Top players']]} />
+        </nav>
       </header>
 
       <div className="heroes">
@@ -71,7 +82,7 @@ export default function App() {
             key={h.id}
             className={h.id === route.heroId ? 'hero on' : 'hero'}
             title={h.name}
-            onClick={() => setRoute({ heroId: h.id, have: h.id === route.heroId ? route.have : [], enemy: h.id === route.enemy ? 0 : route.enemy })}
+            onClick={() => setRoute({ ...route, heroId: h.id, have: h.id === route.heroId ? route.have : [], enemy: h.id === route.enemy ? 0 : route.enemy, player: h.id === route.heroId ? route.player : 0 })}
           >
             <img src={h.icon} alt={h.name} />
           </button>
@@ -101,7 +112,13 @@ export default function App() {
         </label>
       </div>
 
-      {hero ? (
+      {hero && route.tab === 'top' ? (
+        <TopPlayers
+          scope={{ assets, filters, heroId: hero.id, have: [], enemy: 0 }}
+          player={route.player}
+          setPlayer={(player) => setRoute({ ...route, player })}
+        />
+      ) : hero ? (
         <BuildExplorer
           assets={assets}
           filters={filters}

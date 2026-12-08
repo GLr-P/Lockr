@@ -13,6 +13,11 @@ export interface Item {
   cost: number
   icon: string
 }
+export interface Ability {
+  id: number
+  name: string
+  icon: string
+}
 export interface Rank {
   tier: number
   name: string
@@ -38,6 +43,7 @@ interface RawItem {
   shop_image_webp?: string
   shop_image?: string
   image?: string
+  image_webp?: string
 }
 interface RawRank {
   tier: number
@@ -50,6 +56,7 @@ export interface Assets {
   heroById: Map<number, Hero>
   items: Item[]
   itemById: Map<number, Item>
+  abilityById: Map<number, Ability>
   ranks: Rank[]
   lastPatch: number // unix seconds of the latest big update
 }
@@ -75,6 +82,9 @@ export async function loadAssets(): Promise<Assets> {
       cost: i.cost ?? 0,
       icon: i.shop_image_webp ?? i.shop_image ?? i.image ?? '',
     }))
+  const abilities = ri
+    .filter((i) => i.type === 'ability')
+    .map((i) => ({ id: i.id, name: i.name, icon: i.image_webp ?? i.image ?? '' }))
   const ranks = rr.map((r) => ({ tier: r.tier, name: r.name, icon: r.images.small_subrank1_webp ?? r.images.large_webp ?? r.images.large ?? '' }))
   const lastPatch = days.length ? Math.floor(Date.parse(days[0]) / 1000) : 0
   return {
@@ -82,6 +92,7 @@ export async function loadAssets(): Promise<Assets> {
     heroById: new Map(heroes.map((h) => [h.id, h])),
     items,
     itemById: new Map(items.map((i) => [i.id, i])),
+    abilityById: new Map(abilities.map((a) => [a.id, a])),
     ranks,
     lastPatch,
   }

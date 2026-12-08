@@ -312,3 +312,103 @@ tr.detail td {
   width: 22px;
   height: 22px;
 }
+header nav {
+  margin-left: auto;
+}
+h2 {
+  font-size: 17px;
+  margin: 22px 0 8px;
+}
+h3 {
+  font-size: 14px;
+  margin: 14px 0 6px;
+}
+.items tr.on {
+  background: var(--panel);
+  outline: 1px solid var(--accent);
+}
+.who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.who img {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+}
+h2.who img {
+  width: 32px;
+  height: 32px;
+}
+.rank {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.rank img {
+  width: 22px;
+  height: 22px;
+}
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 24px;
+}
+@media (max-width: 800px) {
+  .split {
+    grid-template-columns: 1fr;
+  }
+}
+.order {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px;
+  margin-bottom: 8px;
+}
+.maxorder {
+  display: flex;
+  align-items: center;
+  margin-bottom: 4px;
+}
+.maxorder img {
+  width: 30px;
+  height: 30px;
+  vertical-align: middle;
+}
+.seq {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin-top: 6px;
+}
+.seq img {
+  width: 18px;
+  height: 18px;
+  opacity: 0.8;
+}
+.detailbox {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px 14px 12px;
+  margin-top: 14px;
+}
+.matchups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mu {
+  width: 70px;
+  text-align: center;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px;
+}
+.mu img {
+  width: 34px;
+  height: 34px;
+}
+.mu.faded {
+  opacity: 0.45;
+}
