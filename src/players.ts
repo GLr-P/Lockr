@@ -62,8 +62,16 @@ export interface TopPlayer {
   score: number
 }
 
+/** Valve's leaderboards come live from Steam and sometimes fail; the page says so instead of silently missing tags. */
+export const leaderboardStatus = { failed: false }
+function leaderboardFailed(): { entries: LeaderRow[] } {
+  leaderboardStatus.failed = true
+  return { entries: [] }
+}
+
 export const MIN_PLAYER_MATCHES = 15
 const HIGH_BADGE = 91 // Oracle 1
+const MAX_NAME_ACCOUNTS = 10 // leaderboard names matching more accounts than this are too common to trust
 const PRIOR_MATCHES = 25 // how strongly few-match win rates are pulled toward the hero average
 
 const chunk = <T,>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n))
@@ -91,6 +99,7 @@ async function ranks(ids: number[]): Promise<Map<number, RankRow>> {
  * on win rate (shrunk toward average), damage, KDA, souls, games played and leaderboard place, as standard scores.
  */
 export async function topPlayers(s: Scope, region: Region): Promise<TopPlayer[]> {
+  leaderboardStatus.failed = false
   const p = filterParams(s.filters, s.assets)
   const board = (sort_by: string, extra: Params = {}) =>
     get<ScoreRow[]>('/v1/analytics/scoreboards/players', { ...p, hero_id: s.heroId, sort_by, min_matches: MIN_PLAYER_MATCHES, limit: 120, ...extra })
@@ -101,16 +110,16 @@ export async function topPlayers(s: Scope, region: Region): Promise<TopPlayer[]>
     board('matches'),
     board('winrate'),
     high ? board('matches', { min_average_badge: highMin }) : Promise.resolve([] as ScoreRow[]),
-    get<{ entries: LeaderRow[] }>(`/v1/leaderboard/${region}/${s.heroId}`).catch(() => ({ entries: [] as LeaderRow[] })),
-    get<{ entries: LeaderRow[] }>(`/v1/leaderboard/${region}`).catch(() => ({ entries: [] as LeaderRow[] })),
+    get<{ entries: LeaderRow[] }>(`/v1/leaderboard/${region}/${s.heroId}`).catch(leaderboardFailed),
+    get<{ entries: LeaderRow[] }>(`/v1/leaderboard/${region}`).catch(leaderboardFailed),
   ])
   const overallRank = new Map<number, number>()
   for (const e of overall.entries)
-    if (e.possible_account_ids.length <= 3) for (const id of e.possible_account_ids) if (!overallRank.has(id)) overallRank.set(id, e.rank)
+    if (e.possible_account_ids.length <= MAX_NAME_ACCOUNTS) for (const id of e.possible_account_ids) if (!overallRank.has(id)) overallRank.set(id, e.rank)
   const lbRank = new Map<number, number>()
   // Leaderboard entries are matched to accounts by name; common names match thousands of accounts, so skip those.
   for (const e of leaders.entries.slice(0, 100))
-    if (e.possible_account_ids.length <= 3) for (const id of e.possible_account_ids) if (!lbRank.has(id)) lbRank.set(id, e.rank)
+    if (e.possible_account_ids.length <= MAX_NAME_ACCOUNTS) for (const id of e.possible_account_ids) if (!lbRank.has(id)) lbRank.set(id, e.rank)
 
   const ids = [...new Set([...active, ...winners, ...highActive].map((r) => r.account_id).concat([...lbRank.keys()]))].sort((a, b) => a - b)
   const statsRows: PlayerHeroRow[] = []
@@ -196,6 +205,32 @@ export async function topPlayers(s: Scope, region: Region): Promise<TopPlayer[]>
       subrank: rk?.subrank ?? 0,
     }
   })
+}
+
+export interface HeroSummary {
+  heroId: number
+  matches: number
+  wins: number
+  leaderboardRank: number // on the region's hero leaderboard, 0 = not on it
+}
+
+/** A player's most played heroes in the time window, with their place on each hero leaderboard. */
+export async function bestHeroes(s: Scope, accountId: number, region: Region): Promise<HeroSummary[]> {
+  const p = filterParams(s.filters, s.assets)
+  const rows = await get<PlayerHeroRow[]>('/v1/players/hero-stats', {
+    account_ids: [accountId],
+    game_mode: p.game_mode,
+    match_mode: p.match_mode,
+    min_unix_timestamp: p.min_unix_timestamp,
+  })
+  const top = rows.sort((a, b) => b.matches_played - a.matches_played).slice(0, 6)
+  return Promise.all(
+    top.map(async (r) => {
+      const lb = await get<{ entries: LeaderRow[] }>(`/v1/leaderboard/${region}/${r.hero_id}`).catch(leaderboardFailed)
+      const e = lb.entries.find((x) => x.possible_account_ids.length <= MAX_NAME_ACCOUNTS && x.possible_account_ids.includes(accountId))
+      return { heroId: r.hero_id, matches: r.matches_played, wins: r.wins, leaderboardRank: e?.rank ?? 0 }
+    }),
+  )
 }
 
 /** Item stats for one or more players on the hero (what they build). */

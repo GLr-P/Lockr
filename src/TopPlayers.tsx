@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Bar, ItemCell, MIN_SAMPLE, Seg, Th, useLoad } from './BuildExplorer'
 import type { Assets } from './data'
-import { abilityOrders, maxOrder, playerItems, playerMatchups, REGIONS, topPlayers, type AbilityOrder, type Region, type TopPlayer } from './players'
+import { abilityOrders, bestHeroes, leaderboardStatus, maxOrder, playerItems, playerMatchups, REGIONS, topPlayers, type AbilityOrder, type Region, type TopPlayer } from './players'
 import { knownPlayer, PRO_CIRCLE_MIN, setLabel, shortEvent } from './known'
 import type { Scope } from './queries'
 import { compact, pct, wilson } from './stats'
@@ -42,6 +42,9 @@ export function TopPlayers({ scope, player, setPlayer }: { scope: Scope; player:
         Score mixes the player's rank, win rate (pulled toward average when games are few), damage, KDA, souls, games played and the hero leaderboard place.
         Players need at least 15 games on the hero in the chosen time window. Click a column to rank by it instead.
       </p>
+      {list.data && leaderboardStatus.failed && (
+        <p className="error small">Valve's leaderboards didn't load (the data source couldn't reach Steam), so leaderboard places and tags are missing. Try again in a few minutes.</p>
+      )}
       {list.error && <p className="error">Couldn't load players: {list.error}</p>}
       {!list.data && !list.error && <p className="muted">Finding the best players… (first load takes a few seconds)</p>}
       {list.data && !list.data.length && <p className="muted">No players with enough games. Try a longer time window or a wider rank range.</p>}
@@ -81,7 +84,7 @@ export function TopPlayers({ scope, player, setPlayer }: { scope: Scope; player:
                   <td className="who">
                     {p.avatar && <img src={p.avatar} alt="" />}
                     <span>{p.name}</span>
-                    <KnownTag player={p} region={region} />
+                    <KnownTag player={p} region={region} heroName={assets.heroById.get(scope.heroId)?.name ?? ''} />
                   </td>
                   <td>
                     <RankBadge assets={assets} tier={p.tier} subrank={p.subrank} />
@@ -232,7 +235,7 @@ function PlayerDetail({ scope, player, region }: { scope: Scope; player: TopPlay
       <h2 className="who">
         {player.avatar && <img src={player.avatar} alt="" />}
         {player.name}
-        <KnownTag player={player} region={region} />
+        <KnownTag player={player} region={region} heroName={assets.heroById.get(scope.heroId)?.name ?? ''} />
         {player.profileUrl && (
           <a className="small" href={player.profileUrl} target="_blank" rel="noreferrer">
             Steam profile
@@ -243,6 +246,7 @@ function PlayerDetail({ scope, player, region }: { scope: Scope; player: TopPlay
       <p className="muted">
         {player.matches} games on {assets.heroById.get(scope.heroId)?.name}, {pct(player.winRate)} win rate, KDA {player.kda.toFixed(2)}.
       </p>
+      <BestHeroes scope={scope} accountId={player.accountId} region={region} />
       <GroupBuild scope={scope} ids={ids} games={player.matches} />
       <h3>Against each enemy hero</h3>
       {matchups.error && <p className="error">{matchups.error}</p>}
@@ -270,7 +274,7 @@ function PlayerDetail({ scope, player, region }: { scope: Scope; player: TopPlay
 const REGION_SHORT: Record<Region, string> = { NAmerica: 'NA', Europe: 'EU', Asia: 'Asia', SAmerica: 'SA', Oceania: 'OCE' }
 
 /** Who they are: (known name), overall leaderboard place, Pro/Streamer, team, main event, Twitch, pro friends. */
-function KnownTag({ player, region }: { player: TopPlayer; region: Region }) {
+function KnownTag({ player, region, heroName }: { player: TopPlayer; region: Region; heroName: string }) {
   const k = knownPlayer(player.accountId, player.name, player.proFriends)
   const saysStreamer = !k && /\b(ttv|twitch|yt|kick)\b|twitch\.tv/i.test(player.name)
   const circle = !k && player.proFriends.length >= PRO_CIRCLE_MIN
@@ -280,6 +284,11 @@ function KnownTag({ player, region }: { player: TopPlayer; region: Region }) {
       {player.overallRank > 0 && (
         <span className={`kind kind-rank${player.overallRank <= 10 ? ' top' : ''}`} title={`Place on the overall ${region} leaderboard`}>
           #{player.overallRank} {REGION_SHORT[region]}
+        </span>
+      )}
+      {player.leaderboardRank > 0 && (
+        <span className={`kind kind-rank${player.leaderboardRank <= 10 ? ' top' : ''}`} title={`Place on the ${region} ${heroName} leaderboard`}>
+          #{player.leaderboardRank} {heroName}
         </span>
       )}
       {k && (
@@ -346,5 +355,30 @@ function LabelEditor({ player }: { player: TopPlayer }) {
       </button>
       <span className="muted"> (saved in this browser only)</span>
     </p>
+  )
+}
+
+function BestHeroes({ scope, accountId, region }: { scope: Scope; accountId: number; region: Region }) {
+  const { assets } = scope
+  const data = useLoad(() => bestHeroes(scope, accountId, region), [scope, accountId, region])
+  if (!data.data?.length) return null
+  return (
+    <>
+      <h3>Most played heroes</h3>
+      <div className="matchups">
+        {data.data.map((h) => {
+          const hero = assets.heroById.get(h.heroId)
+          if (!hero) return null
+          return (
+            <div key={h.heroId} className="mu" title={`${hero.name}: ${h.wins}-${h.matches - h.wins}`}>
+              <img src={hero.icon} alt={hero.name} />
+              <div>{pct(h.wins / h.matches, 0)}</div>
+              <div className="muted small">{h.matches} games</div>
+              {h.leaderboardRank > 0 && <div className="kind kind-rank">#{h.leaderboardRank}</div>}
+            </div>
+          )
+        })}
+      </div>
+    </>
   )
 }
