@@ -17,6 +17,7 @@ Deadlock build research web app. Hub docs: `../ABOUTME.md`, `../Information/PLAN
 - `src/stats.ts`: Wilson interval, item rows (pick rate, win rate, delta, "sure delta" = low end of 95% range − base).
 - `src/BuildExplorer.tsx`: item table; clicking items adds them to `include_item_ids` (next-item explorer).
 - `src/queries.ts` (build queries), `src/players.ts` + `src/TopPlayers.tsx` (top players: candidate pools, score, player detail).
+- `src/me.ts` + `src/MeFriends.tsx`: saved players (localStorage `lockr:players`, `lockr:me`), match history (match_mode 1 unranked, 4 ranked; win = match_result === player_team), enemies, mates.
 - Known pros/streamers: `src/known.ts` merges `src/scene.json` (generated: `node scripts/known-players.mjs`, Liquipedia player pages + tournament rosters, about 4 min, rerun now and then; lazy-loaded), `src/known-extra.json` (hand-checked, e.g. streamers not on Liquipedia: add only with evidence such as many pro Steam friends) and user labels (localStorage).
 - Hero + chosen items live in the URL hash so builds can be shared. Filters persist in localStorage.
 

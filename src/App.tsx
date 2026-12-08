@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { BuildExplorer, Seg } from './BuildExplorer'
+import { MeFriends } from './MeFriends'
 import { TopPlayers } from './TopPlayers'
 import { defaultFilters, loadAssets, type Assets, type Filters } from './data'
 
@@ -9,8 +10,9 @@ interface Route {
   enemy: number
   tab: Tab
   player: number
+  friend: number
 }
-type Tab = 'builds' | 'top'
+type Tab = 'builds' | 'top' | 'me'
 
 // The hero and chosen items live in the address (#hero=1&have=2,3) so a build can be shared as a link.
 function readRoute(): Route {
@@ -19,7 +21,8 @@ function readRoute(): Route {
     heroId: Number(q.get('hero')) || 0,
     have: (q.get('have') ?? '').split(',').map(Number).filter(Boolean),
     enemy: Number(q.get('vs')) || 0,
-    tab: q.get('tab') === 'top' ? 'top' : 'builds',
+    tab: q.get('tab') === 'top' ? 'top' : q.get('tab') === 'me' ? 'me' : 'builds',
+    friend: Number(q.get('f')) || 0,
     player: Number(q.get('p')) || 0,
   }
 }
@@ -30,6 +33,7 @@ function writeRoute(r: Route) {
   if (r.have.length) q.set('have', r.have.join(','))
   if (r.enemy) q.set('vs', String(r.enemy))
   if (r.player) q.set('p', String(r.player))
+  if (r.friend) q.set('f', String(r.friend))
   history.replaceState(null, '', `#${q.toString().replace(/%2C/g, ',')}`)
 }
 
@@ -72,10 +76,11 @@ export default function App() {
         <h1>Lockr</h1>
         <span className="muted">Deadlock build research</span>
         <nav>
-          <Seg value={route.tab} onChange={(tab) => setRoute({ ...route, tab })} options={[['builds', 'Builds'], ['top', 'Top players']]} />
+          <Seg value={route.tab} onChange={(tab) => setRoute({ ...route, tab })} options={[['builds', 'Builds'], ['top', 'Top players'], ['me', 'Me & friends']]} />
         </nav>
       </header>
 
+      {route.tab !== 'me' && (
       <div className="heroes">
         {assets.heroes.map((h) => (
           <button
@@ -89,9 +94,12 @@ export default function App() {
         ))}
       </div>
 
+      )}
+
       <div className="toolbar filters">
         <Seg value={filters.window} onChange={setF('window')} options={[['7d', '7 days'], ['14d', '2 weeks'], ['30d', 'Month'], ['patch', 'Since update']]} />
         <Seg value={filters.mode} onChange={setF('mode')} options={[['all', 'All'], ['ranked', 'Ranked'], ['unranked', 'Unranked']]} />
+        {route.tab !== 'me' && (
         <label>
           Rank
           <select value={filters.minTier} onChange={(e) => setF('minTier')(Number(e.target.value))}>
@@ -110,9 +118,12 @@ export default function App() {
             ))}
           </select>
         </label>
+        )}
       </div>
 
-      {hero && route.tab === 'top' ? (
+      {route.tab === 'me' ? (
+        <MeFriends assets={assets} filters={filters} player={route.friend} setPlayer={(friend) => setRoute({ ...route, friend })} />
+      ) : hero && route.tab === 'top' ? (
         <TopPlayers
           scope={{ assets, filters, heroId: hero.id, have: [], enemy: 0 }}
           player={route.player}

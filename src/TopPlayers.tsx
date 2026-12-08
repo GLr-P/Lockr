@@ -115,7 +115,7 @@ export function TopPlayers({ scope, player, setPlayer }: { scope: Scope; player:
   )
 }
 
-function RankBadge({ assets, tier, subrank }: { assets: Assets; tier: number; subrank: number }) {
+export function RankBadge({ assets, tier, subrank }: { assets: Assets; tier: number; subrank: number }) {
   const r = assets.ranks.find((x) => x.tier === tier)
   if (!r) return <span className="muted">–</span>
   return (
@@ -127,7 +127,7 @@ function RankBadge({ assets, tier, subrank }: { assets: Assets; tier: number; su
 }
 
 /** Items and ability orders for a group of players (the top list) or one player. */
-function GroupBuild({ scope, ids, games }: { scope: Scope; ids: number[]; games: number }) {
+export function GroupBuild({ scope, ids, games }: { scope: Scope; ids: number[]; games: number }) {
   const { assets } = scope
   const data = useLoad(() => Promise.all([playerItems(scope, ids), abilityOrders(scope, ids), abilityOrders(scope)]), [scope, ids.join(',')])
   if (data.error) return <p className="error">Couldn't load builds: {data.error}</p>

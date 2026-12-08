@@ -69,7 +69,8 @@ export async function loadAssets(): Promise<Assets> {
     get<string[]>('/v1/patches/big-days').catch(() => [] as string[]),
   ])
   const heroes = rh
-    .filter((h) => h.player_selectable && !h.disabled && !h.in_development)
+    // only_active already drops unreleased heroes; new ones (Violet, Baba) stay flagged in_development while playable
+    .filter((h) => h.player_selectable && !h.disabled)
     .map((h) => ({ id: h.id, name: h.name, icon: h.images.icon_image_small_webp ?? h.images.icon_image_small ?? '' }))
     .sort((a, b) => a.name.localeCompare(b.name))
   const items = ri
