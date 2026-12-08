@@ -5,6 +5,7 @@ import { defaultFilters, loadAssets, type Assets, type Filters } from './data'
 interface Route {
   heroId: number
   have: number[]
+  enemy: number
 }
 
 // The hero and chosen items live in the address (#hero=1&have=2,3) so a build can be shared as a link.
@@ -13,12 +14,14 @@ function readRoute(): Route {
   return {
     heroId: Number(q.get('hero')) || 0,
     have: (q.get('have') ?? '').split(',').map(Number).filter(Boolean),
+    enemy: Number(q.get('vs')) || 0,
   }
 }
 function writeRoute(r: Route) {
   const q = new URLSearchParams()
   if (r.heroId) q.set('hero', String(r.heroId))
   if (r.have.length) q.set('have', r.have.join(','))
+  if (r.enemy) q.set('vs', String(r.enemy))
   history.replaceState(null, '', `#${q.toString().replace(/%2C/g, ',')}`)
 }
 
@@ -68,7 +71,7 @@ export default function App() {
             key={h.id}
             className={h.id === route.heroId ? 'hero on' : 'hero'}
             title={h.name}
-            onClick={() => setRoute({ heroId: h.id, have: h.id === route.heroId ? route.have : [] })}
+            onClick={() => setRoute({ heroId: h.id, have: h.id === route.heroId ? route.have : [], enemy: h.id === route.enemy ? 0 : route.enemy })}
           >
             <img src={h.icon} alt={h.name} />
           </button>
@@ -105,6 +108,8 @@ export default function App() {
           heroId={hero.id}
           have={route.have}
           setHave={(have) => setRoute({ ...route, have })}
+          enemy={route.enemy}
+          setEnemy={(enemy) => setRoute({ ...route, enemy })}
         />
       ) : (
         <p className="muted">Pick a hero.</p>

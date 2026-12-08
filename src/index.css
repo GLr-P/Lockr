@@ -163,6 +163,9 @@ input {
 .summary {
   margin: 8px 0;
 }
+.tablewrap {
+  overflow-x: auto;
+}
 table.items {
   width: 100%;
   border-collapse: collapse;
@@ -236,4 +239,76 @@ td.item small {
 }
 footer {
   margin-top: 24px;
+}
+.icon {
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0 4px;
+}
+.icon:hover,
+.icon.on {
+  color: var(--accent);
+  border-color: var(--line);
+}
+tr.detail td {
+  background: var(--panel);
+  cursor: default;
+}
+.timing {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 0;
+  white-space: normal;
+  text-align: center;
+}
+.timing p {
+  width: 100%;
+  text-align: left;
+  margin: 4px 0 0;
+}
+.tbin {
+  flex: 1;
+  min-width: 80px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px;
+}
+.tbin.faded {
+  opacity: 0.45;
+}
+.twr {
+  font-size: 16px;
+  font-weight: 600;
+}
+.tshare,
+.tlabel {
+  font-size: 11px;
+  color: var(--muted);
+}
+.combo-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  white-space: normal;
+}
+.citem {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-left: 3px solid var(--weapon);
+  padding-left: 5px;
+}
+.citem.slot-vitality {
+  border-left-color: var(--vitality);
+}
+.citem.slot-spirit {
+  border-left-color: var(--spirit);
+}
+.citem img {
+  width: 22px;
+  height: 22px;
 }

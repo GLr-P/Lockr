@@ -48,7 +48,18 @@ export function toItemRows(raw: RawItemStat[], baseWins: number, baseMatches: nu
   })
 }
 
-export const pct = (x: number, digits = 1) => `${(x * 100).toFixed(digits)}%`
+const logit = (p: number) => Math.log(Math.min(0.999, Math.max(0.001, p)) / (1 - Math.min(0.999, Math.max(0.001, p))))
+const sigmoid = (x: number) => 1 / (1 + Math.exp(-x))
+
+/**
+ * Win rate a combo "should" have if its items just added up: each item's effect on the base win rate, summed on the
+ * log-odds scale. Synergy = actual combo win rate minus this.
+ */
+export function expectedComboWinRate(base: number, singles: number[]): number {
+  return sigmoid(logit(base) + singles.reduce((sum, wr) => sum + logit(wr) - logit(base), 0))
+}
+
+export const pct =(x: number, digits = 1) => `${(x * 100).toFixed(digits)}%`
 export const signedPct = (x: number, digits = 1) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(digits)}`
 export const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
 export const compact = (n: number) =>
