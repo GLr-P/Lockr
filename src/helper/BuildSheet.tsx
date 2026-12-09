@@ -8,7 +8,7 @@ import type { Ctx } from '../helperData'
 import { compact, pct } from '../stats'
 import { NextItems, SLOT_INFO } from './Designer'
 import { ownership, paid, situational, SLOTS, SPIKE_AT, type Clock, type Group, type SheetSteps, type SpikePlan } from './sheet'
-import { tip, type Rated, type RatedSet } from './shared'
+import { ScoreBadge, tip, type Rated, type RatedSet } from './shared'
 
 export interface SheetPart {
   id: string
@@ -391,7 +391,7 @@ function SheetCard(props: {
         {it.name}
       </span>
       <small className="muted">
-        {compact(it.cost)}
+        {r && <ScoreBadge points={r.points} />} {compact(it.cost)}
         {r && (
           <>
             {' · '}
@@ -442,7 +442,7 @@ function OptionCard(props: {
       <span className="itemname" onClick={() => onOpen(item.id)}>
         {item.name}
         <small className="muted">
-          {compact(item.cost)}
+          {r && <ScoreBadge points={r.points} />} {compact(item.cost)}
           {r ? (
             <>
               {' · '}
@@ -522,7 +522,7 @@ function ItemPicker({ assets, rated, phases, taken, target, onPick, onClose }: {
               <img src={it.icon} alt="" />
               <span>{it.name}</span>
               <small className="muted">
-                {compact(it.cost)}
+                {r && <ScoreBadge points={r.points} />} {compact(it.cost)}
                 {r ? ` · ${pct(r.wins / r.matches, 0)}` : ''}
               </small>
             </button>
@@ -589,7 +589,7 @@ function SitGroup({ g, onOpen, onAdd }: { g: Group; onOpen: (id: number) => void
           <span className="itemname" onClick={() => onOpen(item.id)} title={r ? tip(r) : item.name}>
             {item.name}
             <small className="muted">
-              {compact(item.cost)}
+              {r && <ScoreBadge points={r.points} />} {compact(item.cost)}
               {r ? (
                 <>
                   {' · '}
@@ -709,7 +709,7 @@ export function ItemsByStage({ assets, rated, taken, onOpen, onAdd }: { assets: 
                 <span className="itemname" onClick={() => onOpen(item.id)}>
                   {item.name}
                   <small className="muted">
-                    {compact(item.cost)}
+                    {r && <ScoreBadge points={r.points} />} {compact(item.cost)}
                     {r && (
                       <>
                         {' · '}

@@ -2,6 +2,10 @@ import { Fragment, useEffect, useMemo, useState } from 'react'
 import type { Assets, Filters, Item } from './data'
 import { baseStats, comboStats, itemStats, timingStats, wpaStats, type Combo, type Scope, type TimingRow, type Wpa } from './queries'
 import { clock, compact, expectedComboWinRate, pct, signedPct, toItemRows, wilson, type ItemRow } from './stats'
+import { ScoreBadge } from './helper/shared'
+import { refStats } from './helperData'
+import { refValue, SCORE_PARTS, scoreItems, type ItemScore } from './score'
+import { useWeights } from './Weights'
 
 export const MIN_SAMPLE = 100 // rows with fewer matches are shown faded
 
@@ -84,12 +88,12 @@ export function BuildExplorer(props: {
 
 /* ---------------- Items ---------------- */
 
-type SortKey = 'pickRate' | 'winRate' | 'delta' | 'confident' | 'wpa' | 'avgBuyS' | 'matches'
+type SortKey = 'score' | 'pickRate' | 'winRate' | 'delta' | 'confident' | 'wpa' | 'avgBuyS' | 'matches'
 type SlotFilter = 'all' | Item['slot']
 
 function ItemsView({ scope, onPick }: { scope: Scope; onPick: (id: number) => void }) {
   const { assets, heroId, have, enemy } = scope
-  const [sort, setSort] = useState<SortKey>('pickRate')
+  const [sort, setSort] = useState<SortKey>('score')
   const [slot, setSlot] = useState<SlotFilter>('all')
   const [tier, setTier] = useState(0)
   const [search, setSearch] = useState('')
@@ -99,6 +103,8 @@ function ItemsView({ scope, onPick }: { scope: Scope; onPick: (id: number) => vo
   // The fair rating doesn't depend on chosen items or enemy, so it reloads only when hero or filters change.
   const wpa = useLoad(() => wpaStats(scope).catch(() => [] as Wpa[]), [assets, scope.filters, heroId])
   const wpaById = useMemo(() => new Map((wpa.data ?? []).map((w) => [w.item_id, w])), [wpa.data])
+  const ref = useLoad(() => refStats(assets, scope.filters, heroId).catch(() => null), [assets, scope.filters, heroId])
+  const weights = useWeights('lockr:score-weights', SCORE_PARTS)
 
   const base = main.data?.[0]
   const baseWr = base?.matches ? base.wins / base.matches : 0
@@ -112,6 +118,24 @@ function ItemsView({ scope, onPick }: { scope: Scope; onPick: (id: number) => vo
     )
   }, [main.data, assets, have])
 
+  // Score: every statistic here weighed together (same weights as the Build helper)
+  const scores = useMemo(() => {
+    if (!rows) return new Map<number, ItemScore>()
+    const r0 = ref.data
+    return scoreItems(
+      rows.map((r) => ({
+        id: r.itemId,
+        delta: r.delta * (r.matches / (r.matches + 80)),
+        sure: r.ci[0] - baseWr,
+        popular: Math.sqrt(r.pickRate),
+        fair: wpaById.get(r.itemId)?.wpa ?? null,
+        pros: refValue(r0?.pros?.get(r.itemId), !!r0?.pros),
+        high: refValue(r0?.high?.get(r.itemId), !!r0?.high),
+      })),
+      weights.w,
+    )
+  }, [rows, baseWr, wpaById, ref.data, weights.w])
+
   const shown = useMemo(() => {
     if (!rows) return []
     const q = search.trim().toLowerCase()
@@ -120,7 +144,9 @@ function ItemsView({ scope, onPick }: { scope: Scope; onPick: (id: number) => vo
       return (slot === 'all' || it.slot === slot) && (!tier || it.tier === tier) && (!q || it.name.toLowerCase().includes(q))
     })
     const key = (r: ItemRow) =>
-      sort === 'confident'
+      sort === 'score'
+        ? (scores.get(r.itemId)?.rating ?? -99)
+        : sort === 'confident'
         ? r.ci[0] - baseWr
         : sort === 'wpa'
           ? (wpaById.get(r.itemId)?.wpa_low ?? -99)
@@ -128,7 +154,7 @@ function ItemsView({ scope, onPick }: { scope: Scope; onPick: (id: number) => vo
             ? -r.avgBuyS
             : r[sort]
     return out.sort((a, b) => key(b) - key(a))
-  }, [rows, slot, tier, search, sort, assets, baseWr, wpaById])
+  }, [rows, slot, tier, search, sort, assets, baseWr, wpaById, scores])
 
   const heroName = assets.heroById.get(heroId)?.name ?? ''
   const enemyName = enemy ? assets.heroById.get(enemy)?.name : ''
@@ -157,6 +183,9 @@ function ItemsView({ scope, onPick }: { scope: Scope; onPick: (id: number) => vo
           <thead>
             <tr>
               <th>Item</th>
+              <Th k="score" sort={sort} setSort={setSort} title="Every statistic weighed together, 0-100 (50 = average item here): win rate vs average, proven win rate, popularity, fair rating, pros and high ranks">
+                Score
+              </Th>
               <Th k="pickRate" sort={sort} setSort={setSort} title="Share of matches that bought it">
                 Pick
               </Th>
@@ -194,6 +223,7 @@ function ItemsView({ scope, onPick }: { scope: Scope; onPick: (id: number) => vo
                 <Fragment key={r.itemId}>
                   <tr className={r.matches < MIN_SAMPLE ? 'faded' : ''} onClick={() => onPick(r.itemId)} title="Add to already bought">
                     <ItemCell item={it} />
+                    <td>{scores.get(r.itemId) ? <ScoreBadge points={scores.get(r.itemId)!.points} /> : '–'}</td>
                     <td>
                       <Bar value={r.pickRate} />
                       {pct(r.pickRate)}
@@ -224,7 +254,7 @@ function ItemsView({ scope, onPick }: { scope: Scope; onPick: (id: number) => vo
                   </tr>
                   {timingFor === r.itemId && (
                     <tr className="detail">
-                      <td colSpan={9}>
+                      <td colSpan={10}>
                         <Timing scope={scope} itemId={r.itemId} baseWr={baseWr} />
                       </td>
                     </tr>

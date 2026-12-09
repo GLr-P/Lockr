@@ -27,16 +27,18 @@ import {
   type PublishedBuild,
   type Source,
   type StyleId,
+  refStats,
 } from './helperData'
 import { AllItems } from './helper/AllItems'
 import { AbilityGrid, BuildSheet, ItemsByStage, loadSheet, PHASE_PART, placeItem, sheetItems, sheetKey, suggestedSheet, type Sheet } from './helper/BuildSheet'
 import { autoBuild, fitClock } from './helper/sheet'
-import { AbilityIcons, Card, ItemIcon, ItemRowBtn, rate, topAbilityOrders, WEIGHTS, type RatedSet } from './helper/shared'
+import { AbilityIcons, Card, ItemIcon, ItemRowBtn, rate, ScoreBadge, topAbilityOrders, WEIGHTS, type Rated, type RatedSet } from './helper/shared'
 import { Spikes } from './helper/Spikes'
 import { knownPlayer, loadScene } from './known'
 import { leaderboardStatus } from './players'
 import { wpaStats } from './queries'
 import { clock, compact, pct, signedPct, wilson } from './stats'
+import { SCORE_PARTS } from './score'
 import { useWeights, WeightsPanel } from './Weights'
 
 export const MAX_ENEMIES = 6
@@ -59,7 +61,7 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
   const base = props.ctx
   const hero = assets.heroById.get(base.heroId)!
   const [open, setOpen] = useState(0) // item in the detail panel
-  const weights = useWeights('lockr:helper-weights', WEIGHTS)
+  const weights = useWeights('lockr:score-weights', WEIGHTS)
   const [styleId, setStyleState] = useState<StyleId>(() => (localStorage.getItem('lockr:style') as StyleId) || 'any')
   const setStyle = (s: StyleId) => (localStorage.setItem('lockr:style', s), setStyleState(s))
   const [custom, setCustomState] = useState<Sheet | null>(() => loadSheet(base.heroId))
@@ -83,9 +85,11 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
   const abil = useLoad(() => abilitySeqs(ctx).catch(() => [] as AbilitySeq[]), [key])
   const timing = useLoad(() => itemTiming(ctx).catch(() => []), [key])
 
+  // pros and high ranks on this hero, for the Score (same time window, whatever the data source)
+  const ref = useLoad(() => refStats(assets, base.filters, base.heroId).catch(() => null), [base.heroId + JSON.stringify(base.filters)])
   const rated = useMemo(
-    () => (flow.data ? rate(flow.data, assets, enemies, vs.data, wpa.data ?? [], weights.w, ctx.source) : null),
-    [flow.data, assets, enemies, vs.data, wpa.data, weights.w, ctx.source],
+    () => (flow.data ? rate(flow.data, assets, enemies, vs.data, wpa.data ?? [], weights.w, ctx.source, ref.data ?? null) : null),
+    [flow.data, assets, enemies, vs.data, wpa.data, weights.w, ctx.source, ref.data],
   )
   const buyTime = useMemo(() => new Map((all.data?.rows ?? []).map((r) => [r.item_id, r.avg_buy_time_s ?? 0])), [all.data])
   const soulClock = useMemo(() => (rated ? fitClock(rated, buyTime) : null), [rated, buyTime])
@@ -205,7 +209,7 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
             ctx={ctx}
             enemies={enemies}
             abilities={abil.data}
-            weights={<WeightsPanel defs={WEIGHTS} weights={weights} title="Change what the suggestions favour" />}
+            weights={<WeightsPanel defs={WEIGHTS} weights={weights} title="Change how the Score is weighted" />}
             onOpen={onOpen}
             vsLoading={vsLoading}
           />
@@ -432,7 +436,7 @@ function PlayerBuilds({ assets, ctx, rated, baseWr, onOpen, style }: { assets: A
     if (!use.data?.length) return []
     const minN = Math.max(...use.data.map((b) => b.matches)) * 0.02
     const val = (b: BuildUse) => (sort === 'used' ? b.matches : sort === 'players' ? b.players : b.matches >= minN ? wilson(b.wins, b.matches)[0] : -1)
-    return [...use.data].sort((a, b) => val(b) - val(a)).slice(0, 30)
+    return [...use.data].sort((a, b) => val(b) - val(a)).slice(0, 60) // extra, since out-of-date builds are dropped below
   }, [use.data, sort])
 
   const details = useLoad(async () => {
@@ -442,9 +446,16 @@ function PlayerBuilds({ assets, ctx, rated, baseWr, onOpen, style }: { assets: A
     return { byId: new Map(found.map((b) => [b.hero_build.hero_build_id, b])), profiles }
   }, [ranked.map((b) => b.hero_build_id).join(',')])
 
+  // only builds updated since the hero last changed (or the last big update): older ones are out of date
+  const since = heroSince(assets, ctx.heroId)
+  const current = (d: PublishedBuild) => d.hero_build.last_updated_timestamp >= since.t
+  const outdated = ranked.filter((b) => {
+    const d = details.data?.byId.get(b.hero_build_id)
+    return d && !current(d)
+  }).length
   const usable = ranked.filter((b) => {
     const d = details.data?.byId.get(b.hero_build_id)
-    return d && (!english || d.hero_build.language === 0)
+    return d && current(d) && (!english || d.hero_build.language === 0)
   })
   const ofStyle = usable.filter((b) => style === 'any' || styleOf(details.data!.byId.get(b.hero_build_id)!, assets) === style)
   const noneOfStyle = style !== 'any' && ofStyle.length === 0 && usable.length > 0
@@ -476,6 +487,11 @@ function PlayerBuilds({ assets, ctx, rated, baseWr, onOpen, style }: { assets: A
         start of each game). Dots: green = item wins more than others bought at that time, red = less. To use one, open Builds in game
         and search its name.
       </p>
+      {details.data && outdated > 0 && (
+        <p className="muted small">
+          {outdated} older build{outdated > 1 ? 's' : ''} hidden: not updated since {since.why === 'hero' ? 'this hero last changed' : 'the last big update'} ({new Date(since.t * 1000).toLocaleDateString()}).
+        </p>
+      )}
       {use.error && <p className="error">Couldn't load builds: {use.error}</p>}
       {(!use.data || (!details.data && !details.error)) && !use.error && <p className="muted">Loading builds…</p>}
       {use.data && details.data && shown.length === 0 && <p className="muted">No builds with enough games. Try a longer time window or wider data.</p>}
@@ -563,7 +579,7 @@ function BuildCard(props: {
         {shownCats.map((c, i) => (
           <div key={i} className="buildcat">
             <div className="catname" title={c.description ?? ''}>
-              {c.name || 'Items'}
+              {sectionName(c.name)}
               {c.optional && <small className="muted"> optional</small>}
             </div>
             <div className="caticons">
@@ -661,6 +677,7 @@ function ItemPanel(props: {
       {!r && <p className="muted small">Too few games with this item in the chosen data.</p>}
       {r && (
         <>
+          <ScoreBreakdown r={r} />
           <div className="cards small3">
             <Card label="Win rate" value={pct(r.wins / r.matches)} sub={`${signedPct(r.lift)}% vs ${PHASES[r.phase].name.toLowerCase()} items`} />
             <Card label="Bought by" value={pct(r.pick, 0)} sub={`mostly in ${PHASES[r.phase].name.toLowerCase()}`} />
@@ -735,3 +752,35 @@ function MiniList(props: { list: [number, { wins: number; matches: number }][]; 
   )
 }
 
+
+/** What the Score is made of: each statistic as better or worse than the other items here. */
+function ScoreBreakdown({ r }: { r: Rated }) {
+  return (
+    <div className="scorebox">
+      <div>
+        <ScoreBadge points={r.points} /> <b>Score {r.points}/100</b> <span className="muted small">· 50 = average item on this hero here</span>
+      </div>
+      {SCORE_PARTS.filter((p) => r.parts[p.key] !== undefined).map((p) => {
+        const z = r.parts[p.key]!
+        return (
+          <div key={p.key} className="scorepart small" title={p.hint}>
+            <span>{p.label}</span>
+            <span className="scorebar">
+              <span className={z >= 0 ? 'pos' : 'neg'} style={{ width: `${Math.min(50, (Math.abs(z) / 3) * 50)}%`, [z >= 0 ? 'left' : 'right']: '50%' }} />
+            </span>
+            <span className={z > 0.3 ? 'good' : z < -0.3 ? 'bad' : 'muted'}>{z > 0.3 ? 'better' : z < -0.3 ? 'worse' : 'average'}</span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Build sections named with the game's own text keys (e.g. "#Citadel_HeroBuilds_EarlyGame") shown as plain words. */
+function sectionName(name: string | null | undefined): string {
+  if (!name) return 'Items'
+  const m = name.match(/^#Citadel_HeroBuilds_(\w+)$/)
+  if (!m) return name
+  const known: Record<string, string> = { EarlyGame: 'Early game', MidGame: 'Mid game', LateGame: 'Late game', Situational: 'Situational', Core: 'Core' }
+  return known[m[1]] ?? m[1].replace(/([a-z])([A-Z])/g, '$1 $2')
+}

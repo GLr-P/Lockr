@@ -290,3 +290,26 @@ export async function itemTiming(c: Ctx): Promise<TimingRow[]> {
   const { p, accounts } = await sourceParams(c)
   return get<TimingRow[]>('/v1/analytics/item-stats', { ...p, hero_id: c.heroId, account_ids: accounts, bucket: 'game_time_min', min_matches: 1 })
 }
+
+/* ---------- reference groups for the Score ---------- */
+
+export interface RefStat {
+  pick: number // share of the group's games on this hero that bought it
+  delta: number // their win rate with it minus their hero win rate, small samples pulled toward 0
+}
+export type RefMap = Map<number, RefStat> | null
+const REF_SHRINK = 40
+
+/** What pros and Ascendant+ players buy on this hero (same time window), for the Score. */
+export async function refStats(assets: Assets, filters: Filters, heroId: number): Promise<{ pros: RefMap; high: RefMap }> {
+  const conv = (d: { rows: ItemRowRaw[]; games: number; wins: number } | null): RefMap => {
+    if (!d || !d.games) return null
+    const base = d.wins / d.games
+    return new Map(d.rows.map((r) => [r.item_id, { pick: r.matches / d.games, delta: (r.wins / r.matches - base) * (r.matches / (r.matches + REF_SHRINK)) }]))
+  }
+  const [pros, high] = await Promise.all([
+    heroItems({ assets, filters, heroId, source: 'pros' }).catch(() => null),
+    heroItems({ assets, filters: { ...filters, minTier: 10, maxTier: 11 }, heroId, source: 'ranks' }).catch(() => null),
+  ])
+  return { pros: conv(pros), high: conv(high) }
+}

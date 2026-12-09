@@ -1,16 +1,12 @@
 // Shared pieces of the Build helper: item scoring and small item/ability widgets.
 import type { Assets, Item } from '../data'
-import { PHASES, type AbilitySeq, type Flow, type Source, type VsRow } from '../helperData'
+import { PHASES, type AbilitySeq, type Flow, type RefMap, type Source, type VsRow } from '../helperData'
+import { refValue, SCORE_PARTS, scoreClass, scoreItems, type ScoreKey, type ScoreWeights } from '../score'
 import { maxOrder } from '../players'
 import { compact, pct, signedPct, wilson } from '../stats'
 
-export const WEIGHTS = [
-  { key: 'winRate', label: 'Win rate', hint: 'Win rate compared with items bought in the same phase (adjusted for small samples)', def: 40 },
-  { key: 'popular', label: 'Popularity', hint: 'How many players buy it in that phase', def: 35 },
-  { key: 'fair', label: 'Fair rating', hint: 'Win chance added vs players in the same game state (WPA). Only with rank-based data', def: 20 },
-  { key: 'vs', label: 'Vs your enemies', hint: 'How much better the item does against the picked enemies than usual', def: 50 },
-] as const
-export type Key = (typeof WEIGHTS)[number]['key']
+export const WEIGHTS = SCORE_PARTS
+export type Key = ScoreKey
 
 const CORE_PER_PHASE = [5, 4, 4, 4]
 const SHRINK = 80 // games: small samples are pulled toward "no effect"
@@ -28,7 +24,10 @@ export interface Rated {
   vs: number | null
   vsEach: Map<number, number> // lift against each enemy
   byPhase: { phase: number; matches: number; pick: number; wr: number }[]
-  score: number
+  delta: number // win rate in all its games minus the hero's
+  score: number // rating behind the Score (sort by this)
+  points: number // Score, 0-100
+  parts: Partial<Record<ScoreKey, number>> // what the Score is made of
 }
 
 /* ---------- scoring ---------- */
@@ -39,8 +38,9 @@ export function rate(
   enemies: number[],
   vs: { items: VsRow[]; hero: Map<number, number> } | null,
   wpa: { item_id: number; wpa: number }[],
-  w: Record<Key, number>,
+  w: ScoreWeights,
   source: Source,
+  ref: { pros: RefMap; high: RefMap } | null = null,
 ) {
   const reached = flow.reached_per_column
   const colWr = reached.map((n, i) => (n ? flow.reached_wins_per_column[i] / n : 0.5))
@@ -50,7 +50,7 @@ export function rate(
   const byItem = new Map<number, typeof flow.nodes>()
   for (const n of flow.nodes) if (assets.itemById.has(n.item_id)) byItem.set(n.item_id, [...(byItem.get(n.item_id) ?? []), n])
 
-  const list: Omit<Rated, 'score'>[] = []
+  const list: Omit<Rated, 'score' | 'points' | 'parts'>[] = []
   for (const [id, nodes] of byItem) {
     const main = nodes.reduce((a, b) => (b.matches > a.matches ? b : a))
     const c = main.column
@@ -58,9 +58,9 @@ export function rate(
     const [lo, hi] = wilson(main.wins, main.matches)
     let vsLift: number | null = null
     const vsEach = new Map<number, number>()
+    const all = nodes.reduce((a, n) => ({ w: a.w + n.wins, m: a.m + n.matches }), { w: 0, m: 0 })
+    const itemDelta = all.m ? all.w / all.m - baseWr : 0
     if (enemies.length && vs) {
-      const all = nodes.reduce((a, n) => ({ w: a.w + n.wins, m: a.m + n.matches }), { w: 0, m: 0 })
-      const itemDelta = all.m ? all.w / all.m - baseWr : 0
       let sum = 0
       for (const e of enemies) {
         const row = vs.items.find((r) => r.item_id === id && r.bucket === e)
@@ -86,21 +86,30 @@ export function rate(
       byPhase: nodes
         .map((n) => ({ phase: n.column, matches: n.matches, pick: reached[n.column] ? n.matches / reached[n.column] : 0, wr: n.wins / n.matches }))
         .sort((a, b) => a.phase - b.phase),
+      delta: itemDelta * (all.m / (all.m + SHRINK)),
     })
   }
-  const z = (vals: number[]) => {
-    const mean = vals.reduce((a, v) => a + v, 0) / (vals.length || 1)
-    const sd = Math.sqrt(vals.reduce((a, v) => a + (v - mean) ** 2, 0) / (vals.length || 1)) || 1
-    return vals.map((v) => (v - mean) / sd)
-  }
-  const zWin = z(list.map((r) => r.lift))
-  const zPop = z(list.map((r) => Math.sqrt(r.pick)))
-  const zFair = z(list.map((r) => r.wpa ?? 0))
-  const zVs = z(list.map((r) => r.vs ?? 0))
-  const items: Rated[] = list.map((r, i) => ({
-    ...r,
-    score: (w.winRate * zWin[i] + w.popular * zPop[i] + (r.wpa === null ? 0 : w.fair * zFair[i]) + (enemies.length ? w.vs * zVs[i] : 0)) / 100,
-  }))
+  const scores = scoreItems(
+    list.map((r) => {
+      const all = flow.nodes.filter((n) => n.item_id === r.item.id).reduce((a, n) => ({ w: a.w + n.wins, m: a.m + n.matches }), { w: 0, m: 0 })
+      return {
+        id: r.item.id,
+        phase: r.lift,
+        delta: r.delta,
+        sure: all.m ? wilson(all.w, all.m)[0] - baseWr : null,
+        popular: Math.sqrt(r.pick),
+        pros: refValue(ref?.pros?.get(r.item.id), !!ref?.pros),
+        high: refValue(ref?.high?.get(r.item.id), !!ref?.high),
+        fair: r.wpa,
+        vs: enemies.length ? (r.vs ?? 0) : null,
+      }
+    }),
+    w,
+  )
+  const items: Rated[] = list.map((r) => {
+    const sc = scores.get(r.item.id)!
+    return { ...r, score: sc.rating, points: sc.points, parts: sc.parts }
+  })
 
   const minPick = source === 'ranks' ? 0.05 : 0.1
   const phases = PHASES.map((ph, c) => {
@@ -154,7 +163,7 @@ export function AbilityIcons({ assets, ids }: { assets: Assets; ids: number[] })
 }
 
 export const tip = (r: Rated) =>
-  `${r.item.name} (${r.item.cost.toLocaleString()} souls): ${pct(r.wins / r.matches)} win, bought by ${pct(r.pick, 0)} in ${PHASES[r.phase].name.toLowerCase()} at about ${compact(r.soulsAtBuy)} souls · ${compact(r.matches)} games` +
+  `${r.item.name} (${r.item.cost.toLocaleString()} souls): Score ${r.points}/100, ${pct(r.wins / r.matches)} win, bought by ${pct(r.pick, 0)} in ${PHASES[r.phase].name.toLowerCase()} at about ${compact(r.soulsAtBuy)} souls · ${compact(r.matches)} games` +
   (r.vs !== null ? ` · vs your enemies ${signedPct(r.vs)}%` : '')
 
 export function ItemRowBtn({ r, onOpen, showVs }: { r: Rated; onOpen: (id: number) => void; showVs: boolean }) {
@@ -164,7 +173,7 @@ export function ItemRowBtn({ r, onOpen, showVs }: { r: Rated; onOpen: (id: numbe
       <span className="itemname">
         {r.item.name}
         <small className="muted">
-          <span className={r.sure > 0 ? 'good' : r.sure < 0 ? 'bad' : ''}>{pct(r.wins / r.matches)}</span> · {pct(r.pick, 0)} buy
+          <ScoreBadge points={r.points} /> <span className={r.sure > 0 ? 'good' : r.sure < 0 ? 'bad' : ''}>{pct(r.wins / r.matches)}</span> · {pct(r.pick, 0)} buy
           {showVs && r.vs !== null && <span className={r.vs > 0.003 ? 'good' : r.vs < -0.003 ? 'bad' : ''}> · vs {signedPct(r.vs)}%</span>}
         </small>
       </span>
@@ -189,5 +198,14 @@ export function Card({ label, value, sub }: { label: string; value: string; sub?
       <div className="big">{value}</div>
       {sub && <div className="muted small">{sub}</div>}
     </div>
+  )
+}
+
+/** The item's Score (0-100), coloured from red to gold. */
+export function ScoreBadge({ points }: { points: number }) {
+  return (
+    <span className={`scorebadge ${scoreClass(points)}`} title={`Score ${points}/100: all statistics weighed together (50 = average item here)`}>
+      {points}
+    </span>
   )
 }

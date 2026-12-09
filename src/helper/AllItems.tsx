@@ -4,10 +4,10 @@ import { ItemCell, Seg, Th, useLoad } from '../BuildExplorer'
 import type { Assets, Item } from '../data'
 import { heroItems, minGames, PHASES, SUPPORT_ITEMS, type Ctx } from '../helperData'
 import { clock, compact, pct, signedPct, wilson } from '../stats'
-import type { RatedSet } from './shared'
+import { ScoreBadge, type RatedSet } from './shared'
 
 type Group = 'all' | 'meta' | 'offmeta' | 'trap' | 'support' | 'utility'
-type SortKey = 'name' | 'cost' | 'pick' | 'wr' | 'phaseLift' | 'buy'
+type SortKey = 'score' | 'name' | 'cost' | 'pick' | 'wr' | 'phaseLift' | 'buy'
 const GROUPS: [Group, string][] = [
   ['all', 'All'],
   ['meta', 'Meta picks'],
@@ -33,6 +33,8 @@ interface Row {
   buy: number
   phase: number | null
   phaseLift: number | null
+  score: number | null // rating behind the Score
+  points: number | null
   sure: number
   tags: Group[]
 }
@@ -41,7 +43,7 @@ export function AllItems({ assets, ctx, rated, onOpen }: { assets: Assets; ctx: 
   const [group, setGroup] = useState<Group>('all')
   const [slot, setSlot] = useState<'any' | Item['slot']>('any')
   const [phase, setPhase] = useState<number>(-1)
-  const [sort, setSort] = useState<SortKey>('pick')
+  const [sort, setSort] = useState<SortKey>('score')
   const key = [ctx.heroId, ctx.source, JSON.stringify(ctx.filters), JSON.stringify(ctx.style)].join('|')
   const data = useLoad(() => heroItems(ctx), [key])
 
@@ -69,6 +71,8 @@ export function AllItems({ assets, ctx, rated, onOpen }: { assets: Assets; ctx: 
           buy: r.avg_buy_time_s ?? 0,
           phase: rt?.phase ?? null,
           phaseLift: rt?.lift ?? null,
+          score: rt?.score ?? null,
+          points: rt?.points ?? null,
           sure: wilson(r.wins, r.matches)[0],
           tags,
         }
@@ -82,6 +86,7 @@ export function AllItems({ assets, ctx, rated, onOpen }: { assets: Assets; ctx: 
       if (sort === 'cost') return a.item.cost - b.item.cost
       if (sort === 'buy') return a.buy - b.buy
       if (sort === 'phaseLift') return (b.phaseLift ?? -1) - (a.phaseLift ?? -1)
+      if (sort === 'score') return (b.score ?? -99) - (a.score ?? -99)
       return b[sort] - a[sort]
     })
   const base = data.data?.games ? data.data.wins / data.data.games : 0.5
@@ -113,6 +118,9 @@ export function AllItems({ assets, ctx, rated, onOpen }: { assets: Assets; ctx: 
                 <Th k="name" sort={sort} setSort={setSort}>
                   Item
                 </Th>
+                <Th k="score" sort={sort} setSort={setSort} title="Every statistic weighed together, 0-100 (50 = average item here). Weights: Best items by phase › Change how the Score is weighted">
+                  Score
+                </Th>
                 <Th k="pick" sort={sort} setSort={setSort} title="Share of this hero's games that bought it">
                   Bought
                 </Th>
@@ -132,6 +140,7 @@ export function AllItems({ assets, ctx, rated, onOpen }: { assets: Assets; ctx: 
               {shown.map((r) => (
                 <tr key={r.item.id} className={r.matches < minGames(ctx, 300, 10) ? 'faded' : ''} onClick={() => onOpen(r.item.id)} style={{ cursor: 'pointer' }}>
                   <ItemCell item={r.item} />
+                  <td>{r.points === null ? '–' : <ScoreBadge points={r.points} />}</td>
                   <td>{pct(r.pick)}</td>
                   <td>
                     {pct(r.wr)} <small className="muted">{compact(r.matches)}</small>
