@@ -2728,3 +2728,22 @@ span.itemicon {
 .geditor .gbar button.primary { background: var(--accent); color: #1a1408; border-color: var(--accent); font-weight: 600; }
 .geditor .gcatctl button { padding: 1px 7px; }
 .geditor button.link { background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0 4px; }
+
+/* tier list: win rate + flairs */
+.tierheroes { grid-template-columns: repeat(auto-fill, minmax(122px, 1fr)); }
+.tierwr { font-size: 17px; font-weight: 700; line-height: 1.1; }
+.flairbar { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0 10px; align-items: center; }
+.flairs { display: flex; flex-wrap: wrap; gap: 3px; justify-content: center; }
+.flair { font-size: 11px; padding: 2px 7px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); cursor: pointer; }
+.flair.small { font-size: 9.5px; padding: 1px 5px; cursor: help; }
+.flair.on { border-color: var(--accent); color: var(--accent); }
+.flair-pro { background: #3a2f12; border-color: #7a6020; color: #f0cf73; }
+.flair-early { background: #13302a; border-color: #23614f; color: #7fd8b8; }
+.flair-late { background: #2a1d3a; border-color: #563c7a; color: #c8a6f0; }
+.flair-fight { background: #3a1c1c; border-color: #7a3434; color: #f09a9a; }
+.flair-roam { background: #1d2a3a; border-color: #34507a; color: #9cc6f0; }
+.flair-support { background: #1d3320; border-color: #3a6a3e; color: #9ad89a; }
+.flair-damage { background: #3a2414; border-color: #7a4a24; color: #f0b07a; }
+.flair-farm { background: #33301a; border-color: #6a6330; color: #e0d27a; }
+.flair-tank { background: #2a2a2a; border-color: #555; color: #cfcfcf; }
+.flair-objective { background: #2e1a30; border-color: #643a68; color: #e09ae6; }

@@ -1,5 +1,7 @@
-// Hero tier list: every hero ranked by Score (win rate, proven win rate, how often they're picked, how pros and high ranks
-// play them), grouped into tiers S to D. Click a hero to open its build helper.
+// Hero tier list: every hero ranked almost entirely by win rate (pulled toward 50% when there are few games, plus how
+// proven it is), with a little weight for how pros play them and, for everyone, how Ascendant+ players do. Popularity
+// doesn't count. Flairs mark what each hero stands out at (pro pick, early, late, team fight, roaming, support, damage,
+// farming, frontline, objectives). Click a hero to open its build helper.
 import { useMemo, useState } from 'react'
 import { get } from './api'
 import { Seg, useLoad } from './BuildExplorer'
@@ -7,12 +9,20 @@ import { filterParams, type Assets, type Filters } from './data'
 import { ScoreBadge } from './helper/shared'
 import { proAccountIds } from './known'
 import { SCORE_PARTS, scoreItems, type ScoreWeights } from './score'
-import { pct, wilson } from './stats'
+import { compact, pct, wilson } from './stats'
 
 interface HeroRow {
   hero_id: number
   wins: number
   matches: number
+  total_kills?: number
+  total_deaths?: number
+  total_assists?: number
+  total_net_worth?: number
+  total_last_hits?: number
+  total_player_damage?: number
+  total_player_damage_taken?: number
+  total_boss_damage?: number
 }
 type Ranks = 'all' | 'high' | 'top'
 const RANKS: [Ranks, string][] = [
@@ -28,32 +38,56 @@ const TIERS = [
   { name: 'D', min: 0, hint: 'struggling this patch' },
 ]
 const SHRINK = 2000 // games: heroes with few games are pulled toward 50%
+const SHORT = 25 * 60 // games shorter than this: "early" win rate
+const LONG = 35 * 60 // longer than this: "late" win rate
 
-// hero Score: same scale as items, without the item-only parts
-const HERO_W: ScoreWeights = { ...(Object.fromEntries(SCORE_PARTS.map((p) => [p.key, 0])) as ScoreWeights), delta: 35, sure: 20, popular: 15, pros: 15, high: 15 }
+// hero Score: win rate first; pros and high ranks a little; popularity not at all
+const HERO_W: ScoreWeights = { ...(Object.fromEntries(SCORE_PARTS.map((p) => [p.key, 0])) as ScoreWeights), delta: 50, sure: 30, pros: 12, high: 8 }
 
 async function heroStats(assets: Assets, filters: Filters, ranks: Ranks) {
   const tiers = { all: [0, 11], high: [10, 11], top: [11, 11] }[ranks]
   const p = filterParams({ ...filters, minTier: tiers[0], maxTier: tiers[1] }, assets)
   const everyone = filterParams({ ...filters, minTier: 0, maxTier: 11 }, assets)
-  const [rows, pros, high] = await Promise.all([
+  const [rows, pros, high, short, long] = await Promise.all([
     get<HeroRow[]>('/v1/analytics/hero-stats', p),
     proAccountIds()
       .then((ids) => get<HeroRow[]>('/v1/analytics/hero-stats', { ...everyone, account_ids: ids }))
       .catch(() => [] as HeroRow[]),
     get<HeroRow[]>('/v1/analytics/hero-stats', filterParams({ ...filters, minTier: 10, maxTier: 11 }, assets)).catch(() => [] as HeroRow[]),
+    get<HeroRow[]>('/v1/analytics/hero-stats', { ...p, max_duration_s: SHORT }).catch(() => [] as HeroRow[]),
+    get<HeroRow[]>('/v1/analytics/hero-stats', { ...p, min_duration_s: LONG }).catch(() => [] as HeroRow[]),
   ])
-  return { rows, pros, high }
+  return { rows, pros, high, short, long }
 }
+
+interface Flair {
+  key: string
+  label: string
+  hint: string
+}
+const FLAIRS: Flair[] = [
+  { key: 'pro', label: 'Pro pick', hint: 'among the heroes pros pick most' },
+  { key: 'early', label: 'Early game', hint: 'wins more in short games (under 25 min) than long ones' },
+  { key: 'late', label: 'Late game', hint: 'wins more in long games (over 35 min) than short ones' },
+  { key: 'fight', label: 'Team fight', hint: 'lots of assists and damage per game' },
+  { key: 'roam', label: 'Roamer', hint: 'many kills and assists for few last hits: ganks other lanes' },
+  { key: 'support', label: 'Support', hint: 'many assists on few souls' },
+  { key: 'damage', label: 'Damage', hint: 'most damage to heroes per game' },
+  { key: 'farm', label: 'Farmer', hint: 'most souls per game' },
+  { key: 'tank', label: 'Frontline', hint: 'takes the most damage per game' },
+  { key: 'objective', label: 'Objectives', hint: 'most damage to guardians, walkers and the patron per game' },
+]
+const PER_FLAIR = 4 // heroes that get each flair
 
 export function Heroes({ assets, filters, openHero }: { assets: Assets; filters: Filters; openHero: (id: number) => void }) {
   const [ranks, setRanks] = useState<Ranks>(() => (localStorage.getItem('lockr:tier-ranks') as Ranks) || 'all')
   const pickRanks = (r: Ranks) => (localStorage.setItem('lockr:tier-ranks', r), setRanks(r))
+  const [only, setOnly] = useState<string | null>(null)
   const data = useLoad(() => heroStats(assets, filters, ranks), [assets, JSON.stringify(filters), ranks])
 
   const list = useMemo(() => {
     if (!data.data) return []
-    const { rows, pros, high } = data.data
+    const { rows, pros, high, short, long } = data.data
     const live = rows.filter((r) => assets.heroById.has(r.hero_id) && r.matches > 0)
     const games = live.reduce((a, r) => a + r.matches, 0) / 12 || 1
     const share = (src: HeroRow[]) => {
@@ -62,42 +96,112 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
     }
     const pro = share(pros)
     const hi = share(high)
-    const ref = (m: Map<number, { pick: number; wr: number; m: number }>, id: number) => {
+    // pros and high ranks: mostly how they do with the hero, a bit how often pros take it
+    const ref = (m: Map<number, { pick: number; wr: number; m: number }>, id: number, pickW: number) => {
       const x = m.get(id)
       if (!m.size) return null
-      return x ? Math.sqrt(x.pick) * 0.2 + (x.wr - 0.5) * (x.m / (x.m + 200)) : -0.05
+      return x ? Math.sqrt(x.pick) * pickW + (x.wr - 0.5) * (x.m / (x.m + 200)) : -0.05
     }
     const scores = scoreItems(
       live.map((r) => ({
         id: r.hero_id,
         delta: (r.wins / r.matches - 0.5) * (r.matches / (r.matches + SHRINK)),
         sure: wilson(r.wins, r.matches)[0] - 0.5,
-        popular: Math.sqrt(r.matches / games),
-        pros: ref(pro, r.hero_id),
-        high: ranks === 'all' ? ref(hi, r.hero_id) : null,
+        pros: ref(pro, r.hero_id, 0.15),
+        high: ranks === 'all' ? ref(hi, r.hero_id, 0) : null,
       })),
       HERO_W,
     )
+
+    // per-game numbers and flairs
+    const per = (r: HeroRow, k: keyof HeroRow) => ((r[k] as number | undefined) ?? 0) / r.matches
+    const wrOf = (src: HeroRow[]) => new Map(src.filter((r) => r.matches >= 50).map((r) => [r.hero_id, { wr: (r.wins + 0.5 * 50) / (r.matches + 50), m: r.matches }]))
+    const sh = wrOf(short)
+    const lo = wrOf(long)
+    const z = (vals: Map<number, number>) => {
+      const v = [...vals.values()]
+      const mean = v.reduce((a, b) => a + b, 0) / (v.length || 1)
+      const sd = Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / (v.length || 1)) || 1
+      return (id: number) => ((vals.get(id) ?? mean) - mean) / sd
+    }
+    const m = (k: keyof HeroRow) => z(new Map(live.map((r) => [r.hero_id, per(r, k)])))
+    const kills = m('total_kills')
+    const assists = m('total_assists')
+    const souls = m('total_net_worth')
+    const lastHits = m('total_last_hits')
+    const dmg = m('total_player_damage')
+    const taken = m('total_player_damage_taken')
+    const boss = m('total_boss_damage')
+    const measures: Record<string, (id: number) => number | null> = {
+      pro: (id) => (pro.get(id) && pro.get(id)!.m >= 30 ? pro.get(id)!.pick : null),
+      early: (id) => (sh.has(id) && lo.has(id) ? sh.get(id)!.wr - lo.get(id)!.wr : null),
+      late: (id) => (sh.has(id) && lo.has(id) ? lo.get(id)!.wr - sh.get(id)!.wr : null),
+      fight: (id) => assists(id) + dmg(id),
+      roam: (id) => kills(id) + assists(id) - 1.5 * lastHits(id),
+      support: (id) => assists(id) - 1.5 * souls(id),
+      damage: (id) => dmg(id),
+      farm: (id) => souls(id),
+      tank: (id) => taken(id),
+      objective: (id) => boss(id),
+    }
+    const flairs = new Map<number, string[]>()
+    for (const f of FLAIRS) {
+      const ranked = live
+        .map((r) => ({ id: r.hero_id, v: measures[f.key](r.hero_id) }))
+        .filter((x): x is { id: number; v: number } => x.v != null)
+        .sort((a, b) => b.v - a.v)
+        .slice(0, PER_FLAIR)
+      for (const x of ranked) flairs.set(x.id, [...(flairs.get(x.id) ?? []), f.key])
+    }
+
     return live
-      .map((r) => ({ hero: assets.heroById.get(r.hero_id)!, wr: r.wins / r.matches, pick: r.matches / games, matches: r.matches, pro: pro.get(r.hero_id), s: scores.get(r.hero_id)! }))
+      .map((r) => ({
+        hero: assets.heroById.get(r.hero_id)!,
+        wr: r.wins / r.matches,
+        pick: r.matches / games,
+        matches: r.matches,
+        pro: pro.get(r.hero_id),
+        short: sh.get(r.hero_id),
+        long: lo.get(r.hero_id),
+        kda: `${per(r, 'total_kills').toFixed(1)} / ${per(r, 'total_deaths').toFixed(1)} / ${per(r, 'total_assists').toFixed(1)}`,
+        souls: per(r, 'total_net_worth'),
+        dmg: per(r, 'total_player_damage'),
+        flairs: flairs.get(r.hero_id) ?? [],
+        s: scores.get(r.hero_id)!,
+      }))
       .sort((a, b) => b.s.rating - a.s.rating)
   }, [data.data, assets, ranks])
 
   const now = Date.now() / 1000
+  const shown = only ? list.filter((x) => x.flairs.includes(only)) : list
+  const flairOf = (k: string) => FLAIRS.find((f) => f.key === k)!
   return (
     <section className="tierlist">
       <div className="toolbar">
         <Seg value={ranks} onChange={pickRanks} options={RANKS} />
       </div>
       <p className="muted small">
-        Every hero ranked by Score: win rate (pulled toward 50% when there are few games), proven win rate, how often they're picked, and how often pros and high-rank
-        players pick them and win. Uses the time window and ranked/unranked choice at the top. Click a hero for its build.
+        Ranked almost entirely by win rate (pulled toward 50% when there are few games, and how proven it is), with a little weight for how pros and Ascendant+ players do on
+        the hero. How often a hero is picked doesn't count. Flairs show what a hero stands out at; click one to show only those heroes. Uses the time window and
+        ranked/unranked choice at the top. Click a hero for its build.
       </p>
+      <div className="flairbar">
+        {FLAIRS.map((f) => (
+          <button key={f.key} className={`flair flair-${f.key}${only === f.key ? ' on' : ''}`} title={f.hint} onClick={() => setOnly(only === f.key ? null : f.key)}>
+            {f.label}
+          </button>
+        ))}
+        {only && (
+          <button className="link" onClick={() => setOnly(null)}>
+            show all
+          </button>
+        )}
+      </div>
       {data.error && <p className="error">Couldn't load heroes: {data.error}</p>}
       {!data.data && !data.error && <p className="muted">Loading heroes…</p>}
       {TIERS.map((t, i) => {
         const hi = i === 0 ? 101 : TIERS[i - 1].min
-        const here = list.filter((x) => x.s.points >= t.min && x.s.points < hi)
+        const here = shown.filter((x) => x.s.points >= t.min && x.s.points < hi)
         if (!here.length) return null
         return (
           <div key={t.name} className="tierrow">
@@ -109,16 +213,34 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
               {here.map((x) => {
                 const change = assets.heroChanges.get(x.hero.id)
                 const days = change ? Math.round((now - change.t) / 86400) : null
+                const tip = [
+                  `${x.hero.name}: Score ${x.s.points}/100`,
+                  `${pct(x.wr)} win in ${x.matches.toLocaleString()} games`,
+                  x.short && x.long ? `${pct(x.short.wr)} in short games, ${pct(x.long.wr)} in long games` : '',
+                  x.pro ? `pros: ${pct(x.pro.wr)} win, picked in ${pct(x.pro.pick, 0)} of their games` : '',
+                  `per game: K/D/A ${x.kda}, ${compact(x.souls)} souls, ${compact(x.dmg)} hero damage`,
+                  `picked in ${pct(x.pick, 0)} of games (not counted)`,
+                ]
+                  .filter(Boolean)
+                  .join('\n')
                 return (
-                  <button key={x.hero.id} className="tierhero" onClick={() => openHero(x.hero.id)} title={`${x.hero.name}: Score ${x.s.points}/100 · ${pct(x.wr)} win · picked in ${pct(x.pick, 0)} of games · ${x.matches.toLocaleString()} games${x.pro ? ` · pros pick ${pct(x.pro.pick, 0)}` : ''}`}>
+                  <button key={x.hero.id} className="tierhero" onClick={() => openHero(x.hero.id)} title={tip}>
                     <img src={x.hero.icon} alt="" />
                     <span className="tiername2">{x.hero.name}</span>
+                    <span className={`tierwr ${x.wr > 0.51 ? 'good' : x.wr < 0.49 ? 'bad' : ''}`}>{pct(x.wr)}</span>
                     <small>
-                      <ScoreBadge points={x.s.points} /> <span className={x.wr > 0.51 ? 'good' : x.wr < 0.49 ? 'bad' : ''}>{pct(x.wr)}</span>
+                      <ScoreBadge points={x.s.points} /> <span className="muted">{compact(x.matches)} games</span>
                     </small>
-                    <small className="muted">
-                      {pct(x.pick, 0)} pick{days !== null && days <= 14 ? ` · changed ${days <= 0 ? 'today' : `${days}d ago`}` : ''}
-                    </small>
+                    {x.flairs.length > 0 && (
+                      <span className="flairs">
+                        {x.flairs.map((k) => (
+                          <span key={k} className={`flair small flair-${k}`} title={flairOf(k).hint}>
+                            {flairOf(k).label}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                    {days !== null && days <= 14 && <small className="muted">changed {days <= 0 ? 'today' : `${days}d ago`}</small>}
                   </button>
                 )
               })}
