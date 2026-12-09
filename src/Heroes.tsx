@@ -77,19 +77,20 @@ async function heroStats(assets: Assets, filters: Filters, ranks: Ranks) {
 interface Flair {
   key: string
   label: string
+  top: string // tag of the single best hero at it
   hint: string
 }
 const FLAIRS: Flair[] = [
-  { key: 'pro', label: 'Pro pick', hint: 'among the heroes pros pick most' },
-  { key: 'early', label: 'Wins lane', hint: 'biggest soul lead over the enemy lane at 12 minutes' },
-  { key: 'late', label: 'Late game', hint: 'wins more games than its lane result would predict: wins late, even from a lost lane' },
-  { key: 'fight', label: 'Team fight', hint: 'lots of assists and damage per game' },
-  { key: 'roam', label: 'Roamer', hint: 'many kills and assists for few last hits: ganks other lanes' },
-  { key: 'support', label: 'Support', hint: 'many assists on few souls' },
-  { key: 'damage', label: 'Damage', hint: 'most damage to heroes per game' },
-  { key: 'farm', label: 'Farmer', hint: 'most souls per game' },
-  { key: 'tank', label: 'Frontline', hint: 'takes the most damage per game' },
-  { key: 'objective', label: 'Objectives', hint: 'most damage to guardians, walkers and the patron per game' },
+  { key: 'pro', top: 'Most pro picked', label: 'Pro pick', hint: 'among the heroes pros pick most' },
+  { key: 'early', top: 'Best laner', label: 'Wins lane', hint: 'biggest soul lead over the enemy lane at 12 minutes' },
+  { key: 'late', top: 'Best late game', label: 'Late game', hint: 'wins more games than its lane result would predict: wins late, even from a lost lane' },
+  { key: 'fight', top: 'Best team fighter', label: 'Team fight', hint: 'lots of assists and damage per game' },
+  { key: 'roam', top: 'Best roamer', label: 'Roamer', hint: 'many kills and assists for few last hits: ganks other lanes' },
+  { key: 'support', top: 'Best support', label: 'Support', hint: 'many assists on few souls' },
+  { key: 'damage', top: 'Highest damage', label: 'Damage', hint: 'most damage to heroes per game' },
+  { key: 'farm', top: 'Highest souls', label: 'Farmer', hint: 'most souls per game' },
+  { key: 'tank', top: 'Best frontline', label: 'Frontline', hint: 'takes the most damage per game' },
+  { key: 'objective', top: 'Best at objectives', label: 'Objectives', hint: 'most damage to guardians, walkers and the patron per game' },
 ]
 const PER_FLAIR = 4 // heroes that get each flair
 
@@ -270,7 +271,7 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
                       <span className="flairs">
                         {x.flairs.map((k) => (
                           <span key={k} className={`flair small flair-${k}${x.bestAt.includes(k) ? ' best' : ''}`} title={(x.bestAt.includes(k) ? 'The best hero at this: ' : '') + flairOf(k).hint}>
-                            {x.bestAt.includes(k) ? `BEST ${flairOf(k).label}` : flairOf(k).label}
+                            {x.bestAt.includes(k) ? flairOf(k).top : flairOf(k).label}
                           </span>
                         ))}
                       </span>
