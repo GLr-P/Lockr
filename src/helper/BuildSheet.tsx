@@ -1,6 +1,7 @@
-// The build sheet: the whole build step by step, laid out like Deadlock's in-game build page. 1 Lane, 2 Mid-game core,
-// 3 Late-game core, 4 Optional, then situational groups and the ability order. Starts as the suggested build; every step
-// can be edited (saved per hero). Investment and power spikes are worked out for whatever is on the sheet.
+// The build sheet: the whole build step by step, laid out like Deadlock's in-game build page. Each part of the game has a
+// main build (bought in order, counted for souls, investment and spikes) and options to mix in. Starts as the suggested
+// build; everything can be edited: any item added anywhere, items moved between parts, parts renamed, added or removed
+// (saved per hero).
 import { useMemo, useState } from 'react'
 import type { Assets, Hero, Item } from '../data'
 import type { Ctx } from '../helperData'
@@ -9,29 +10,83 @@ import { NextItems, SLOT_INFO } from './Designer'
 import { ownership, paid, situational, SLOTS, SPIKE_AT, type Clock, type Group, type SheetSteps, type SpikePlan } from './sheet'
 import { tip, type Rated, type RatedSet } from './shared'
 
-export type StepKey = keyof SheetSteps | 'extra'
-export type Sheet = SheetSteps & { extra: number[] }
+export interface SheetPart {
+  id: string
+  name: string
+  main: number[] // bought in this order
+  options: number[] // to mix in
+}
+export interface Sheet {
+  parts: SheetPart[]
+}
+export type Where = 'main' | 'options'
 
-const STEPS: { key: StepKey; name: string; range: string; phases: number[]; hint: string }[] = [
-  { key: 'lane', name: 'Lane', range: '0–9 min', phases: [0], hint: 'Cheap items for the laning phase. Items that later upgrade into your core cost nothing extra.' },
-  { key: 'mid', name: 'Mid-game core', range: '9–30 min', phases: [1, 2], hint: 'Finish the power spike first, then the core items in the order players buy them.' },
-  { key: 'late', name: 'Late-game core', range: '30 min+', phases: [3], hint: 'The big items that win long games.' },
-  { key: 'extra', name: 'Optional', range: 'any time', phases: [0, 1, 2, 3], hint: 'Your own picks: add situational items from below, or any item with +.' },
-]
+// the built-in parts; custom parts (id "c…") cover the whole game
+const META: Record<string, { range: string; phases: number[]; hint: string }> = {
+  lane: { range: '0–9 min', phases: [0], hint: 'Cheap items for the laning phase. Items that later upgrade into your core cost nothing extra.' },
+  mid: { range: '9–30 min', phases: [1, 2], hint: 'Finish the power spike first, then the core items in the order players buy them.' },
+  late: { range: '30 min+', phases: [3], hint: 'The big items that win long games.' },
+  extra: { range: 'any time', phases: [0, 1, 2, 3], hint: 'Situational picks: counters and answers you buy when the game calls for it.' },
+}
+const meta = (id: string) => META[id] ?? { range: 'your own section', phases: [0, 1, 2, 3], hint: '' }
+export const PHASE_PART = ['lane', 'mid', 'mid', 'late'] // where an item of each phase goes
+const OPTIONS_PER_PART = 4
+
+/** The suggested sheet: auto build as the main items, the next best items of each part as options. */
+export function suggestedSheet(steps: SheetSteps, rated: RatedSet): Sheet {
+  const used = new Set([...steps.lane, ...steps.mid, ...steps.late])
+  const opts = (phases: number[]) => {
+    const out = rated.items
+      .filter((r) => phases.includes(r.phase) && !used.has(r.item.id))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, OPTIONS_PER_PART)
+      .map((r) => r.item.id)
+    out.forEach((id) => used.add(id))
+    return out
+  }
+  return {
+    parts: [
+      { id: 'lane', name: 'Lane', main: steps.lane, options: opts([0]) },
+      { id: 'mid', name: 'Mid-game core', main: steps.mid, options: opts([1, 2]) },
+      { id: 'late', name: 'Late-game core', main: steps.late, options: opts([3]) },
+      { id: 'extra', name: 'Situational', main: [], options: [] },
+    ],
+  }
+}
 
 export const sheetKey = (heroId: number) => `lockr:sheet:${heroId}`
 export function loadSheet(heroId: number): Sheet | null {
   try {
     const s = JSON.parse(localStorage.getItem(sheetKey(heroId)) ?? 'null')
-    return s && Array.isArray(s.lane) ? { lane: s.lane, mid: s.mid ?? [], late: s.late ?? [], extra: s.extra ?? [] } : null
+    if (s && Array.isArray(s.parts)) return s as Sheet
+    // saved by v0.4.0: four lists, no options
+    if (s && Array.isArray(s.lane))
+      return {
+        parts: [
+          { id: 'lane', name: 'Lane', main: s.lane, options: [] },
+          { id: 'mid', name: 'Mid-game core', main: s.mid ?? [], options: [] },
+          { id: 'late', name: 'Late-game core', main: s.late ?? [], options: [] },
+          { id: 'extra', name: 'Situational', main: s.extra ?? [], options: [] },
+        ],
+      }
   } catch {
-    return null
+    /* unreadable: suggested */
   }
+  return null
 }
+export const sheetItems = (s: Sheet) => s.parts.flatMap((p) => [...p.main, ...p.options])
+
+/* ---------- editing (each returns a new sheet) ---------- */
+
+const without = (s: Sheet, id: number): Sheet => ({ parts: s.parts.map((p) => ({ ...p, main: p.main.filter((x) => x !== id), options: p.options.filter((x) => x !== id) })) })
+/** Put an item in a part (moving it if it's already elsewhere). */
+export const placeItem = (s: Sheet, id: number, partId: string, where: Where): Sheet => ({
+  parts: without(s, id).parts.map((p) => (p.id === partId ? { ...p, [where]: [...p[where], id] } : p)),
+})
 
 interface Moment {
   id: number
-  step: StepKey
+  part: string
   paidSouls: number // souls spent so far (this item included)
   minute: number
   consumedBy?: number
@@ -41,9 +96,9 @@ interface Moment {
   invest: Record<Item['slot'], number>
 }
 
-/** Walk the sheet in buy order: souls spent, upgrade paths, sells, investment after each buy and where the spikes land. */
+/** Walk the main items in buy order: souls spent, upgrade paths, sells, investment after each buy and where spikes land. */
 function timeline(sheet: Sheet, assets: Assets, clock: Clock, value: (id: number) => number): Moment[] {
-  const order: { id: number; step: StepKey }[] = (['lane', 'mid', 'late', 'extra'] as StepKey[]).flatMap((k) => sheet[k].map((id) => ({ id, step: k })))
+  const order = sheet.parts.flatMap((p) => p.main.map((id) => ({ id, part: p.id })))
   const owned = ownership(
     order.map((o) => o.id),
     assets,
@@ -79,7 +134,7 @@ function timeline(sheet: Sheet, assets: Assets, clock: Clock, value: (id: number
       spiked.add(it.slot)
       spike = it.slot
     }
-    out.push({ id: o.id, step: o.step, paidSouls: souls, minute: clock.minuteAt(souls), consumedBy: owned[i].consumedBy, upgradesFrom: from, sold: owned[i].sold, spike, invest: { ...invest } })
+    out.push({ id: o.id, part: o.part, paidSouls: souls, minute: clock.minuteAt(souls), consumedBy: owned[i].consumedBy, upgradesFrom: from, sold: owned[i].sold, spike, invest: { ...invest } })
   })
   return out
 }
@@ -100,35 +155,50 @@ export function BuildSheet(props: {
   endSouls: number
 }) {
   const { assets, ctx, hero, rated, clock, sheet, custom, spike, setSheet, enemies, onOpen, abilities, endSouls } = props
-  const [adding, setAdding] = useState<StepKey | null>(null)
+  const [adding, setAdding] = useState<{ part: string; where: Where } | null>(null)
   const [copied, setCopied] = useState(false)
 
   const times = useMemo(() => (sheet && clock ? timeline(sheet, assets, clock, (id) => rated?.byId.get(id)?.score ?? -9) : []), [sheet, clock, assets, rated])
-  const all = sheet ? [...sheet.lane, ...sheet.mid, ...sheet.late, ...sheet.extra] : []
+  const all = sheet ? sheetItems(sheet) : []
   const groups = useMemo(() => (rated ? situational(rated, assets, new Set(all), enemies) : []), [rated, assets, all.join(','), enemies])
 
   if (!rated || !sheet || !clock) return <p className="muted small">Working out the build…</p>
 
-  const edit = (k: StepKey, ids: number[]) => setSheet({ ...sheet, [k]: ids })
-  const remove = (id: number) => setSheet({ lane: sheet.lane.filter((x) => x !== id), mid: sheet.mid.filter((x) => x !== id), late: sheet.late.filter((x) => x !== id), extra: sheet.extra.filter((x) => x !== id) })
-  const add = (k: StepKey, id: number) => !all.includes(id) && edit(k, [...sheet[k], id])
-  const move = (k: StepKey, i: number, d: -1 | 1) => {
-    const ids = [...sheet[k]]
+  const setPart = (id: string, change: Partial<SheetPart>) => setSheet({ parts: sheet.parts.map((p) => (p.id === id ? { ...p, ...change } : p)) })
+  const remove = (id: number) => setSheet(without(sheet, id))
+  const place = (id: number, part: string, where: Where) => setSheet(placeItem(sheet, id, part, where))
+  const shift = (part: SheetPart, where: Where, i: number, d: -1 | 1) => {
+    const ids = [...part[where]]
     const j = i + d
     if (j < 0 || j >= ids.length) return
     ;[ids[i], ids[j]] = [ids[j], ids[i]]
-    edit(k, ids)
+    setPart(part.id, { [where]: ids })
   }
+  const shiftPart = (i: number, d: -1 | 1) => {
+    const parts = [...sheet.parts]
+    const j = i + d
+    if (j < 0 || j >= parts.length) return
+    ;[parts[i], parts[j]] = [parts[j], parts[i]]
+    setSheet({ parts })
+  }
+  const addPart = () => setSheet({ parts: [...sheet.parts, { id: `c${Date.now()}`, name: 'My section', main: [], options: [] }] })
+  const deletePart = (id: string) => setSheet({ parts: sheet.parts.filter((p) => p.id !== id) })
 
+  const mainCount = sheet.parts.reduce((a, p) => a + p.main.length, 0)
+  const optCount = all.length - mainCount
   const held = times.filter((t) => !t.consumedBy && !t.sold).length
   const spikes = times.filter((t) => t.spike)
   const last = times[times.length - 1]
   const total = last?.paidSouls ?? 0
   const name = (id: number) => assets.itemById.get(id)?.name ?? '?'
+  const partChoices = sheet.parts.map((p) => ({ id: p.id, name: p.name }))
 
   const asText = () => {
     const lines = [`${hero.name} build (Lockr)`]
-    for (const s of STEPS) if (sheet[s.key].length) lines.push(`${s.name}: ${sheet[s.key].map(name).join(' > ')}`)
+    for (const p of sheet.parts) {
+      if (p.main.length) lines.push(`${p.name}: ${p.main.map(name).join(' > ')}`)
+      if (p.options.length) lines.push(`  options: ${p.options.map(name).join(', ')}`)
+    }
     for (const t of spikes) lines.push(`${SLOT_INFO[t.spike!].label} ${SPIKE_AT.toLocaleString()} spike at about ${Math.round(t.minute)} min (${name(t.id)})`)
     lines.push(location.href)
     return lines.join('\n')
@@ -138,92 +208,180 @@ export function BuildSheet(props: {
     <div className="sheet">
       <div className="designbar">
         <span>
-          <b>{all.length}</b> items · <b>{held}</b>/{SLOTS} slots at the end · <b>{compact(total)}</b> souls
+          <b>{mainCount}</b> main items{optCount ? ` + ${optCount} options` : ''} · <b>{held}</b>/{SLOTS} slots at the end · <b>{compact(total)}</b> souls
           {last && <span className="muted"> · done at about {Math.round(last.minute)} min</span>}
         </span>
         <button onClick={() => navigator.clipboard.writeText(asText()).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)))}>{copied ? 'Copied' : 'Copy build'}</button>
+        <button onClick={addPart}>Add section</button>
         {custom ? (
           <button className="link" onClick={() => setSheet(null)}>
             back to suggested
           </button>
         ) : (
-          <span className="muted small">Suggested from {compact(rated.items.reduce((a, r) => Math.max(a, r.matches), 0))}+ games. Edit anything: it's saved for this hero.</span>
+          <span className="muted small">Suggested from this data. Change anything: it's saved for this hero.</span>
         )}
       </div>
+      <p className="muted small">
+        Main items are bought in order and count for souls, investment and spikes. Options are items to mix in or swap in. + adds any item; ⇄ on a card moves it to
+        another section or between main and options; click a section's name to rename it.
+      </p>
       {total > endSouls * 1.15 && (
         <p className="warn small">
-          The full sheet costs {compact(total)} souls; games here end at about {compact(endSouls)} on average, so the last items often don't get bought.
+          The main build costs {compact(total)} souls; games here end at about {compact(endSouls)} on average, so the last items often don't get bought.
         </p>
       )}
 
       <SpikeBox assets={assets} hero={hero} spikes={spikes} plan={custom ? null : spike} />
 
-      {STEPS.map((s, si) => {
-        const mine = times.filter((t) => t.step === s.key)
-        const options = rated.items
-          .filter((r) => s.phases.includes(r.phase) && !all.includes(r.item.id))
-          .sort((a, b) => b.score - a.score)
-          .slice(0, 12)
+      {sheet.parts.map((p, si) => {
+        const m = meta(p.id)
+        const mine = times.filter((t) => t.part === p.id)
         const end = mine[mine.length - 1]
         const start = times[times.indexOf(mine[0]) - 1]
         const souls = end ? end.paidSouls - (start?.paidSouls ?? 0) : 0
+        const open = adding?.part === p.id ? adding.where : null
         return (
-          <div key={s.key} className="sheetstep">
+          <div key={p.id} className="sheetstep">
             <div className="phasehead">
               <span className="phasenum">{si + 1}</span>
               <div>
-                <b>{s.name}</b>
+                <PartName name={p.name} onRename={(n) => setPart(p.id, { name: n })} />
                 <small className="muted">
-                  {s.range}
+                  {m.range}
                   {end ? ` · ${compact(souls)} souls · done at about ${Math.round(end.minute)} min` : ''}
                 </small>
               </div>
-              <span className="muted small sheethint">{s.hint}</span>
+              <span className="muted small sheethint">{m.hint}</span>
+              <span className="partbtns">
+                <button onClick={() => shiftPart(si, -1)} title="Move section up">
+                  ↑
+                </button>
+                <button onClick={() => shiftPart(si, 1)} title="Move section down">
+                  ↓
+                </button>
+                <button onClick={() => (p.main.length + p.options.length === 0 || confirm(`Remove the section "${p.name}" and its items?`)) && deletePart(p.id)} title="Remove section">
+                  ×
+                </button>
+              </span>
             </div>
             <div className="sheetitems">
               {mine.map((t, i) => (
-                <SheetCard key={t.id} t={t} r={rated.byId.get(t.id)} assets={assets} onOpen={onOpen} onRemove={() => remove(t.id)} onMove={(d) => move(s.key, i, d)} />
+                <SheetCard
+                  key={t.id}
+                  t={t}
+                  r={rated.byId.get(t.id)}
+                  assets={assets}
+                  onOpen={onOpen}
+                  onRemove={() => remove(t.id)}
+                  onMove={(d) => shift(p, 'main', i, d)}
+                  parts={partChoices}
+                  here={{ part: p.id, where: 'main' }}
+                  onPlace={(part, where) => place(t.id, part, where)}
+                />
               ))}
-              <button className="sheetadd" onClick={() => setAdding(adding === s.key ? null : s.key)} title="Add an item to this step">
+              <button className={`sheetadd${open === 'main' ? ' on' : ''}`} onClick={() => setAdding(open === 'main' ? null : { part: p.id, where: 'main' })} title="Add any item to the main build">
                 +
               </button>
             </div>
-            {adding === s.key && (
-              <div className="sheetpicker">
-                <span className="muted small">Best items for this step that aren't on the sheet (click to add):</span>
-                <div>
-                  {options.map((r) => (
-                    <button key={r.item.id} className={`itemicon slot-${r.item.slot}`} title={tip(r)} onClick={() => add(s.key, r.item.id)}>
-                      <img src={r.item.icon} alt={r.item.name} />
-                    </button>
-                  ))}
-                  {!options.length && <span className="muted small">No more items with enough games.</span>}
-                </div>
-              </div>
-            )}
+            <div className="mixin">
+              <span className="muted small mixlabel">Options to mix in</span>
+              {p.options.map((id, i) => (
+                <OptionCard
+                  key={id}
+                  item={assets.itemById.get(id)}
+                  r={rated.byId.get(id)}
+                  onOpen={onOpen}
+                  onMain={() => place(id, p.id, 'main')}
+                  onRemove={() => remove(id)}
+                  onMove={(d) => shift(p, 'options', i, d)}
+                  parts={partChoices}
+                  here={{ part: p.id, where: 'options' }}
+                  onPlace={(part, where) => place(id, part, where)}
+                />
+              ))}
+              <button className={`optadd${open === 'options' ? ' on' : ''}`} onClick={() => setAdding(open === 'options' ? null : { part: p.id, where: 'options' })} title="Add any item as an option">
+                + option
+              </button>
+            </div>
+            {open && <ItemPicker assets={assets} rated={rated} phases={m.phases} taken={new Set(all)} target={open} onPick={(id) => place(id, p.id, open)} onClose={() => setAdding(null)} />}
             {end && <InvestLine hero={hero} invest={end.invest} />}
           </div>
         )
       })}
 
       <h3 className="sheeth">Situational</h3>
-      <p className="muted small">Buy these when the game calls for it. Click an item for details, + puts it under Optional.</p>
+      <p className="muted small">Buy these when the game calls for it. Click an item for details, + adds it as an option under Situational.</p>
       <div className="sitgrid">
         {groups.map((g) => (
-          <SitGroup key={g.id} g={g} onOpen={onOpen} onAdd={(id) => add('extra', id)} />
+          <SitGroup key={g.id} g={g} onOpen={onOpen} onAdd={(id) => place(id, sheet.parts.find((x) => x.id === 'extra')?.id ?? sheet.parts[sheet.parts.length - 1].id, 'options')} />
         ))}
       </div>
 
       <h3 className="sheeth">Ability order</h3>
       {abilities}
 
-      <h3 className="sheeth">Best next items for this sheet</h3>
-      <NextItems assets={assets} ctx={ctx} build={all} rated={rated} onAdd={(id) => add('extra', id)} onOpen={onOpen} />
+      <h3 className="sheeth">Best next items for this build</h3>
+      <NextItems assets={assets} ctx={ctx} build={sheet.parts.flatMap((p) => p.main)} rated={rated} onAdd={(id) => place(id, PHASE_PART[rated.byId.get(id)?.phase ?? 3], 'options')} onOpen={onOpen} />
     </div>
   )
 }
 
-function SheetCard({ t, r, assets, onOpen, onRemove, onMove }: { t: Moment; r?: Rated; assets: Assets; onOpen: (id: number) => void; onRemove: () => void; onMove: (d: -1 | 1) => void }) {
+function PartName({ name, onRename }: { name: string; onRename: (n: string) => void }) {
+  const [edit, setEdit] = useState(false)
+  if (!edit)
+    return (
+      <b className="partname" onClick={() => setEdit(true)} title="Click to rename">
+        {name}
+      </b>
+    )
+  return (
+    <input
+      className="partinput"
+      autoFocus
+      defaultValue={name}
+      maxLength={40}
+      onBlur={(e) => (onRename(e.target.value.trim() || name), setEdit(false))}
+      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+    />
+  )
+}
+
+/** Move an item to any section, as main or option. */
+function MoveSelect({ parts, here, onPlace }: { parts: { id: string; name: string }[]; here: { part: string; where: Where }; onPlace: (part: string, where: Where) => void }) {
+  return (
+    <select
+      className="movesel"
+      value={`${here.part}|${here.where}`}
+      title="Move to another section, or between main and options"
+      onChange={(e) => {
+        const [part, where] = e.target.value.split('|')
+        onPlace(part, where as Where)
+      }}
+    >
+      {parts.flatMap((p) => [
+        <option key={p.id + 'm'} value={`${p.id}|main`}>
+          {p.name}: main
+        </option>,
+        <option key={p.id + 'o'} value={`${p.id}|options`}>
+          {p.name}: option
+        </option>,
+      ])}
+    </select>
+  )
+}
+
+function SheetCard(props: {
+  t: Moment
+  r?: Rated
+  assets: Assets
+  onOpen: (id: number) => void
+  onRemove: () => void
+  onMove: (d: -1 | 1) => void
+  parts: { id: string; name: string }[]
+  here: { part: string; where: Where }
+  onPlace: (part: string, where: Where) => void
+}) {
+  const { t, r, assets, onOpen, onRemove, onMove, parts, here, onPlace } = props
   const it = assets.itemById.get(t.id)!
   const into = t.consumedBy ? assets.itemById.get(t.consumedBy)?.name : undefined
   return (
@@ -256,6 +414,121 @@ function SheetCard({ t, r, assets, onOpen, onRemove, onMove }: { t: Moment; r?: 
         <button onClick={() => onMove(1)} title="Later">
           ›
         </button>
+        <span className="movewrap" title="Move to another section">
+          ⇄
+          <MoveSelect parts={parts} here={here} onPlace={onPlace} />
+        </span>
+      </div>
+    </div>
+  )
+}
+
+function OptionCard(props: {
+  item?: Item
+  r?: Rated
+  onOpen: (id: number) => void
+  onMain: () => void
+  onRemove: () => void
+  onMove: (d: -1 | 1) => void
+  parts: { id: string; name: string }[]
+  here: { part: string; where: Where }
+  onPlace: (part: string, where: Where) => void
+}) {
+  const { item, r, onOpen, onMain, onRemove, onMove, parts, here, onPlace } = props
+  if (!item) return null
+  return (
+    <div className={`optcard slot-${item.slot}`} title={r ? tip(r) : item.name}>
+      <img src={item.icon} alt={item.name} onClick={() => onOpen(item.id)} />
+      <span className="itemname" onClick={() => onOpen(item.id)}>
+        {item.name}
+        <small className="muted">
+          {compact(item.cost)}
+          {r ? (
+            <>
+              {' · '}
+              <span className={r.sure > 0 ? 'good' : r.sure < 0 ? 'bad' : ''}>{pct(r.wins / r.matches, 0)}</span> · {pct(r.pick, 0)} buy
+            </>
+          ) : (
+            ' · rare here'
+          )}
+        </small>
+      </span>
+      <span className="optbtns">
+        <button onClick={() => onMove(-1)} title="Earlier">
+          ‹
+        </button>
+        <button onClick={onMain} title="Make it a main item">
+          ↑
+        </button>
+        <button onClick={onRemove} title="Remove">
+          ×
+        </button>
+        <button onClick={() => onMove(1)} title="Later">
+          ›
+        </button>
+        <span className="movewrap" title="Move to another section">
+          ⇄
+          <MoveSelect parts={parts} here={here} onPlace={onPlace} />
+        </span>
+      </span>
+    </div>
+  )
+}
+
+const TIERS = [1, 2, 3, 4, 5]
+/** Pick any item in the shop: search, slot and tier filters; items that fit this part of the game come first. */
+function ItemPicker({ assets, rated, phases, taken, target, onPick, onClose }: { assets: Assets; rated: RatedSet; phases: number[]; taken: Set<number>; target: Where; onPick: (id: number) => void; onClose: () => void }) {
+  const [q, setQ] = useState('')
+  const [slot, setSlot] = useState<Item['slot'] | ''>('')
+  const [tier, setTier] = useState(0)
+  const list = useMemo(() => {
+    const s = q.trim().toLowerCase()
+    const fits = (it: Item) => {
+      const r = rated.byId.get(it.id)
+      return r && phases.includes(r.phase) ? 1 : 0
+    }
+    return assets.items
+      .filter((it) => (!s || it.name.toLowerCase().includes(s)) && (!slot || it.slot === slot) && (!tier || it.tier === tier))
+      .sort((a, b) => fits(b) - fits(a) || (rated.byId.get(b.id)?.score ?? -9) - (rated.byId.get(a.id)?.score ?? -9) || a.cost - b.cost)
+  }, [assets, rated, phases, q, slot, tier])
+  return (
+    <div className="picker">
+      <div className="pickerbar">
+        <input autoFocus placeholder="Search any item…" value={q} onChange={(e) => setQ(e.target.value)} />
+        {(['', 'weapon', 'vitality', 'spirit'] as const).map((sl) => (
+          <button key={sl} className={slot === sl ? 'on' : ''} onClick={() => setSlot(sl)}>
+            {sl ? SLOT_INFO[sl].label : 'All'}
+          </button>
+        ))}
+        <span className="muted small">Tier</span>
+        {[0, ...TIERS].map((t) => (
+          <button key={t} className={tier === t ? 'on' : ''} onClick={() => setTier(t)}>
+            {t || 'All'}
+          </button>
+        ))}
+        <button className="link" onClick={onClose}>
+          done
+        </button>
+      </div>
+      <p className="muted small">
+        Click to add as {target === 'main' ? 'a main item' : 'an option'}. Items that fit this part of the game come first, best rated first. Faded = already on the
+        sheet (clicking moves it here).
+      </p>
+      <div className="pickergrid">
+        {list.map((it) => {
+          const r = rated.byId.get(it.id)
+          return (
+            <button key={it.id} className={`pickitem slot-${it.slot}${taken.has(it.id) ? ' taken' : ''}`} onClick={() => onPick(it.id)} title={r ? tip(r) : `${it.name} (${it.cost.toLocaleString()} souls): rarely bought on this hero`}>
+              <img src={it.icon} alt="" />
+              <span>{it.name}</span>
+              <small className="muted">
+                {compact(it.cost)}
+                {r ? ` · ${pct(r.wins / r.matches, 0)}` : ''}
+              </small>
+            </button>
+          )
+        })}
+        {!list.length && <span className="muted small">No items match.</span>}
       </div>
     </div>
   )
@@ -396,5 +669,65 @@ export function AbilityGrid({ assets, orders, baseWr }: { assets: Assets; orders
         </tbody>
       </table>
     </div>
+  )
+}
+
+const STAGES = ['Lane', 'Early', 'Mid game', 'Late game']
+/** Every shop item in columns by the game stage players buy it in; + adds it to the matching section as an option. */
+export function ItemsByStage({ assets, rated, taken, onOpen, onAdd }: { assets: Assets; rated: RatedSet | null; taken: Set<number>; onOpen: (id: number) => void; onAdd: (id: number, phase: number) => void }) {
+  const [slot, setSlot] = useState<Item['slot'] | ''>('')
+  if (!rated) return <p className="muted small">Loading…</p>
+  const cols = STAGES.map((_, c) =>
+    rated.items
+      .filter((r) => r.phase === c && (!slot || r.item.slot === slot))
+      .sort((a, b) => b.score - a.score)
+      .map((r) => ({ item: r.item, r: r as Rated | undefined })),
+  )
+  const rare = assets.items
+    .filter((it) => !rated.byId.has(it.id) && (!slot || it.slot === slot))
+    .sort((a, b) => a.tier - b.tier || a.name.localeCompare(b.name))
+    .map((item) => ({ item, r: undefined as Rated | undefined }))
+  const titles = [...STAGES, 'Rarely bought here']
+  return (
+    <>
+      <div className="pickerbar">
+        {(['', 'weapon', 'vitality', 'spirit'] as const).map((sl) => (
+          <button key={sl} className={slot === sl ? 'on' : ''} onClick={() => setSlot(sl)}>
+            {sl ? SLOT_INFO[sl].label : 'All slots'}
+          </button>
+        ))}
+      </div>
+      <div className="stagecols">
+        {[...cols, rare].map((list, c) => (
+          <div key={c} className="stagecol">
+            <b>
+              {titles[c]} <span className="muted small">{list.length}</span>
+            </b>
+            {list.map(({ item, r }) => (
+              <div key={item.id} className={`stageitem slot-${item.slot}${taken.has(item.id) ? ' taken' : ''}`} title={r ? tip(r) : `${item.name}: rarely bought on this hero`}>
+                <img src={item.icon} alt="" onClick={() => onOpen(item.id)} />
+                <span className="itemname" onClick={() => onOpen(item.id)}>
+                  {item.name}
+                  <small className="muted">
+                    {compact(item.cost)}
+                    {r && (
+                      <>
+                        {' · '}
+                        <span className={r.sure > 0 ? 'good' : r.sure < 0 ? 'bad' : ''}>{pct(r.wins / r.matches, 0)}</span> · {pct(r.pick, 0)}
+                      </>
+                    )}
+                  </small>
+                </span>
+                {!taken.has(item.id) && (
+                  <button className="add" onClick={() => onAdd(item.id, r ? r.phase : item.tier >= 4 ? 3 : item.tier >= 3 ? 1 : 0)} title="Add to your build as an option">
+                    +
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    </>
   )
 }

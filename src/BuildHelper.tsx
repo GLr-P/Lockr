@@ -29,7 +29,7 @@ import {
   type StyleId,
 } from './helperData'
 import { AllItems } from './helper/AllItems'
-import { AbilityGrid, BuildSheet, loadSheet, sheetKey, type Sheet } from './helper/BuildSheet'
+import { AbilityGrid, BuildSheet, ItemsByStage, loadSheet, PHASE_PART, placeItem, sheetItems, sheetKey, suggestedSheet, type Sheet } from './helper/BuildSheet'
 import { autoBuild, fitClock } from './helper/sheet'
 import { AbilityIcons, Card, ItemIcon, ItemRowBtn, rate, topAbilityOrders, WEIGHTS, type RatedSet } from './helper/shared'
 import { Spikes } from './helper/Spikes'
@@ -49,6 +49,7 @@ const SECTIONS = [
   ['spikes', 'Power spikes'],
   ['items', 'All items'],
   ['builds', 'Builds to import'],
+  ['stages', 'Items by stage'],
 ] as const
 
 const styleOf = (b: PublishedBuild, assets: Assets) => buildStyle(b.hero_build.details.mod_categories.flatMap((c) => c.mods.map((m) => m.ability_id)), assets)
@@ -89,13 +90,15 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
   const buyTime = useMemo(() => new Map((all.data?.rows ?? []).map((r) => [r.item_id, r.avg_buy_time_s ?? 0])), [all.data])
   const soulClock = useMemo(() => (rated ? fitClock(rated, buyTime) : null), [rated, buyTime])
   const auto = useMemo(() => (rated && soulClock ? autoBuild(rated, assets, hero, soulClock, ctx.source !== 'ranks', flow.data?.baseline.avg_net_worth ?? 0) : null), [rated, soulClock, assets, hero, ctx.source, flow.data])
-  const sheet: Sheet | null = custom ?? (auto ? { ...auto.steps, extra: [] } : null)
-  const inSheet = (id: number) => !!sheet && [sheet.lane, sheet.mid, sheet.late, sheet.extra].some((l) => l.includes(id))
-  const addToSheet = (id: number) => {
+  const sheet: Sheet | null = useMemo(() => custom ?? (auto && rated ? suggestedSheet(auto.steps, rated) : null), [custom, auto, rated])
+  const taken = useMemo(() => new Set(sheet ? sheetItems(sheet) : []), [sheet])
+  const inSheet = (id: number) => taken.has(id)
+  /** Adds an item as an option in the section for its game stage (or the last section if that one was removed). */
+  const addToSheet = (id: number, phase = rated?.byId.get(id)?.phase ?? 3) => {
     if (!sheet || inSheet(id)) return
-    const ph = rated?.byId.get(id)?.phase
-    const k = ph === 0 ? 'lane' : ph === 3 ? 'late' : ph === 1 || ph === 2 ? 'mid' : 'extra'
-    setCustom({ ...sheet, [k]: [...sheet[k], id] })
+    const want = PHASE_PART[phase] ?? 'extra'
+    const part = sheet.parts.find((p) => p.id === want) ?? sheet.parts[sheet.parts.length - 1]
+    if (part) setCustom(placeItem(sheet, id, part.id, 'options'))
   }
   const toggleEnemy = (id: number) =>
     setEnemies(enemies.includes(id) ? enemies.filter((e) => e !== id) : enemies.length < MAX_ENEMIES ? [...enemies, id] : enemies)
@@ -232,6 +235,10 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
         <PlayerBuilds assets={assets} ctx={base} rated={rated} baseWr={b ? b.wins / b.matches : 0.5} onOpen={onOpen} style={style ? styleId : 'any'} />
       </Section>
 
+
+      <Section id="stages" title="Every item by game stage" sub="All shop items in the stage players buy them on this hero, best rated first. + adds one to your build as an option.">
+        <ItemsByStage assets={assets} rated={rated} taken={taken} onOpen={onOpen} onAdd={addToSheet} />
+      </Section>
 
       {open > 0 && rated && flow.data && (
         <ItemPanel
