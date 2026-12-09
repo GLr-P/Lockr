@@ -29,10 +29,12 @@ import {
   type StyleId,
 } from './helperData'
 import { AllItems } from './helper/AllItems'
-import { Designer } from './helper/Designer'
+import { AbilityGrid, BuildSheet, loadSheet, sheetKey, type Sheet } from './helper/BuildSheet'
+import { autoBuild, fitClock } from './helper/sheet'
 import { AbilityIcons, Card, ItemIcon, ItemRowBtn, rate, topAbilityOrders, WEIGHTS, type RatedSet } from './helper/shared'
 import { Spikes } from './helper/Spikes'
 import { knownPlayer, loadScene } from './known'
+import { leaderboardStatus } from './players'
 import { wpaStats } from './queries'
 import { clock, compact, pct, signedPct, wilson } from './stats'
 import { useWeights, WeightsPanel } from './Weights'
@@ -41,23 +43,15 @@ export const MAX_ENEMIES = 6
 export const SOURCE_LABEL: Record<Source, string> = { ranks: 'players in the chosen ranks', pros: 'known pros', stars: 'the top 25 players on this hero', me: 'your games' }
 
 const SECTIONS = [
-  ['design', 'Design'],
-  ['suggested', 'Suggested'],
+  ['build', 'Build'],
+  ['suggested', 'By phase'],
   ['counters', 'Counters'],
   ['spikes', 'Power spikes'],
   ['items', 'All items'],
   ['builds', 'Builds to import'],
-  ['abilities', 'Abilities'],
 ] as const
 
 const styleOf = (b: PublishedBuild, assets: Assets) => buildStyle(b.hero_build.details.mod_categories.flatMap((c) => c.mods.map((m) => m.ability_id)), assets)
-const loadDesign = (heroId: number): number[] => {
-  try {
-    return JSON.parse(localStorage.getItem(`lockr:design:${heroId}`) ?? '[]')
-  } catch {
-    return []
-  }
-}
 
 export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]; setEnemies: (ids: number[]) => void }) {
   const { assets, enemies, setEnemies } = props
@@ -67,9 +61,9 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
   const weights = useWeights('lockr:helper-weights', WEIGHTS)
   const [styleId, setStyleState] = useState<StyleId>(() => (localStorage.getItem('lockr:style') as StyleId) || 'any')
   const setStyle = (s: StyleId) => (localStorage.setItem('lockr:style', s), setStyleState(s))
-  const [design, setDesignState] = useState<number[]>(() => loadDesign(base.heroId))
-  useEffect(() => setDesignState(loadDesign(base.heroId)), [base.heroId])
-  const setDesign = (ids: number[]) => (localStorage.setItem(`lockr:design:${base.heroId}`, JSON.stringify(ids)), setDesignState(ids))
+  const [custom, setCustomState] = useState<Sheet | null>(() => loadSheet(base.heroId))
+  useEffect(() => setCustomState(loadSheet(base.heroId)), [base.heroId])
+  const setCustom = (s: Sheet | null) => (s ? localStorage.setItem(sheetKey(base.heroId), JSON.stringify(s)) : localStorage.removeItem(sheetKey(base.heroId)), setCustomState(s))
 
   // playstyles this hero is really played with (from all its games in this data)
   const baseKey = [base.heroId, base.source, JSON.stringify(base.filters)].join('|')
@@ -92,6 +86,17 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
     () => (flow.data ? rate(flow.data, assets, enemies, vs.data, wpa.data ?? [], weights.w, ctx.source) : null),
     [flow.data, assets, enemies, vs.data, wpa.data, weights.w, ctx.source],
   )
+  const buyTime = useMemo(() => new Map((all.data?.rows ?? []).map((r) => [r.item_id, r.avg_buy_time_s ?? 0])), [all.data])
+  const soulClock = useMemo(() => (rated ? fitClock(rated, buyTime) : null), [rated, buyTime])
+  const auto = useMemo(() => (rated && soulClock ? autoBuild(rated, assets, hero, soulClock, ctx.source !== 'ranks', flow.data?.baseline.avg_net_worth ?? 0) : null), [rated, soulClock, assets, hero, ctx.source, flow.data])
+  const sheet: Sheet | null = custom ?? (auto ? { ...auto.steps, extra: [] } : null)
+  const inSheet = (id: number) => !!sheet && [sheet.lane, sheet.mid, sheet.late, sheet.extra].some((l) => l.includes(id))
+  const addToSheet = (id: number) => {
+    if (!sheet || inSheet(id)) return
+    const ph = rated?.byId.get(id)?.phase
+    const k = ph === 0 ? 'lane' : ph === 3 ? 'late' : ph === 1 || ph === 2 ? 'mid' : 'extra'
+    setCustom({ ...sheet, [k]: [...sheet[k], id] })
+  }
   const toggleEnemy = (id: number) =>
     setEnemies(enemies.includes(id) ? enemies.filter((e) => e !== id) : enemies.length < MAX_ENEMIES ? [...enemies, id] : enemies)
   const topOrder = useMemo(() => topAbilityOrders(abil.data ?? []), [abil.data])
@@ -128,8 +133,21 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
       </div>
 
       {flow.error && <p className="error">Couldn't load: {flow.error}</p>}
-      {!flow.data && !flow.error && <p className="muted">Reading games from {SOURCE_LABEL[ctx.source]}…</p>}
-      {b && (
+      {!flow.data && !flow.error && <p className="muted">Reading games from {SOURCE_LABEL[ctx.source]}…{ctx.source === 'stars' ? " Finding the top players first can take up to a minute when Valve's leaderboards are slow." : ''}</p>}
+      {flow.data && ctx.source === 'stars' && leaderboardStatus.failed && (
+        <p className="muted small">Valve's leaderboards didn't load just now, so the top players were picked from game stats only (no leaderboard places).</p>
+      )}
+      {b && b.matches === 0 && (
+        <p className="warn small">
+          No games in this data{style ? ' with this playstyle' : ''}.{' '}
+          {style ? (
+            <button className="link" onClick={() => setStyle('any')}>Show all playstyles</button>
+          ) : (
+            'Try a longer time window or wider data.'
+          )}
+        </p>
+      )}
+      {b && b.matches > 0 && (
         <div className="cards">
           <Card label="Games" value={compact(b.matches)} sub={`${compact(b.players)} players · ${SOURCE_LABEL[ctx.source]}`} />
           <Card label="Win rate" value={pct(b.wins / b.matches)} sub={hero.name + (style ? ` · ${STYLE_LABEL[style.id].toLowerCase()}` : '')} />
@@ -137,7 +155,7 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
           <Card label="Game length" value={clock(b.avg_duration_s)} sub={`${compact(b.avg_net_worth)} souls at the end`} />
         </div>
       )}
-      {b && b.matches < 300 && (
+      {b && b.matches > 0 && b.matches < 300 && (
         <p className="warn small">Only {b.matches} games: popularity is a good guide here, win rates are rough. A longer time window or wider data gives more.</p>
       )}
 
@@ -157,21 +175,25 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
         )}
       </div>
 
-      <Section id="design" title="Design your build" sub="Pick items for your 12 slots and get the best next items for what you have.">
-        <Designer
+      <Section id="build" title="Your build" sub="The whole build in the order of the game, like the in-game build page: lane, power spike, mid and late core, optional and situational items, ability order.">
+        <BuildSheet
           assets={assets}
           ctx={ctx}
           hero={hero}
           rated={rated}
-          timing={timing.data}
-          build={design}
-          setBuild={setDesign}
+          clock={soulClock}
+          sheet={sheet}
+          custom={!!custom}
+          spike={auto?.spike ?? null}
+          setSheet={setCustom}
+          enemies={enemies}
           onOpen={onOpen}
           endSouls={b?.avg_net_worth ?? 0}
+          abilities={abil.data ? <AbilityGrid assets={assets} orders={topOrder} baseWr={rated?.baseWr ?? 0.5} /> : <p className="muted small">Loading…</p>}
         />
       </Section>
 
-      <Section id="suggested" title="Suggested build" sub="The best items for each phase of the game.">
+      <Section id="suggested" title="Best items by phase" sub="The top items for each phase of the game, with the other good options.">
         {rated ? (
           <Suggested
             rated={rated}
@@ -210,31 +232,6 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
         <PlayerBuilds assets={assets} ctx={base} rated={rated} baseWr={b ? b.wins / b.matches : 0.5} onOpen={onOpen} style={style ? styleId : 'any'} />
       </Section>
 
-      <Section id="abilities" title="Ability order" sub="Which abilities to max first.">
-        {!abil.data && <p className="muted small">Loading…</p>}
-        {abil.data && topOrder.length === 0 && <p className="muted small">Not enough games.</p>}
-        {topOrder.map((o, i) => (
-          <div key={i} className="abilrow">
-            <AbilityIcons assets={assets} ids={o.max} />
-            <span className="small muted">
-              maxed in this order · {pct(o.share, 0)} of games ·{' '}
-              <span className={o.wr > (rated?.baseWr ?? 0.5) + 0.01 ? 'good' : o.wr < (rated?.baseWr ?? 0.5) - 0.01 ? 'bad' : ''}>{pct(o.wr)} win</span> · {compact(o.matches)} games
-            </span>
-          </div>
-        ))}
-        {topOrder[0] && (
-          <div className="levelpath">
-            <span className="small muted">Point by point (most played):</span>
-            {topOrder[0].seq.slice(0, 16).map((id, i) => (
-              <span key={i} className="lvl" title={`Point ${i + 1}: ${assets.abilityById.get(id)?.name ?? ''}`}>
-                {assets.abilityById.get(id)?.icon ? <img src={assets.abilityById.get(id)!.icon} alt="" /> : '?'}
-                <small>{i + 1}</small>
-              </span>
-            ))}
-          </div>
-        )}
-
-      </Section>
 
       {open > 0 && rated && flow.data && (
         <ItemPanel
@@ -245,8 +242,8 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
           assets={assets}
           onClose={() => setOpen(0)}
           onOpen={setOpen}
-          inBuild={design.includes(open)}
-          onAdd={() => setDesign([...design, open])}
+          inBuild={inSheet(open)}
+          onAdd={() => addToSheet(open)}
         />
       )}
     </section>

@@ -1948,3 +1948,209 @@ span.itemicon {
     grid-template-columns: 1fr;
   }
 }
+
+/* build sheet (in-game build page style) */
+.sheetstep {
+  margin: 14px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.sheetstep .phasehead {
+  flex-wrap: wrap;
+}
+.sheethint {
+  flex: 1 1 260px;
+  text-align: right;
+}
+.sheetitems {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.sheetcard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 6px 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.25);
+  text-align: center;
+}
+.sheetcard > img {
+  width: 50px;
+  height: 50px;
+  border-radius: 8px;
+  border: 2px solid var(--line);
+  background: #000;
+  cursor: pointer;
+}
+.sheetcard.gone {
+  opacity: 0.55;
+}
+.sheetcard.spikecard {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+.sheetname {
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.sheetcard small {
+  font-size: 10.5px;
+}
+.sheetcard .tag {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.sheetcard .tag.up {
+  color: var(--good);
+}
+.sheetcard .tag.bad {
+  color: var(--bad);
+}
+.sheetcard .tag.spike {
+  color: var(--accent);
+  font-weight: 600;
+}
+.sheetcard .slotbtns {
+  opacity: 0.3;
+}
+.sheetcard:hover .slotbtns {
+  opacity: 1;
+}
+.sheetadd {
+  min-height: 90px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+  font-size: 26px;
+  cursor: pointer;
+}
+.sheetadd:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.sheetpicker {
+  margin-top: 8px;
+}
+.sheetpicker > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+.investline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.investchip {
+  padding: 2px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+.chip-weapon {
+  border-color: var(--weapon);
+}
+.chip-vitality {
+  border-color: var(--vitality);
+}
+.chip-spirit {
+  border-color: var(--spirit);
+}
+.spikebox {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  background: rgba(224, 178, 90, 0.07);
+}
+.spikebox > div {
+  margin-top: 6px;
+}
+.spikebox p {
+  margin: 8px 0 0;
+}
+.sheeth {
+  margin: 22px 0 4px;
+}
+.sitgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+.sitgroup p {
+  margin: 2px 0 6px;
+}
+.abiltabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+.abiltabs button {
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 12px;
+}
+.abiltabs button.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.abilgrid {
+  overflow-x: auto;
+}
+.abiltable {
+  border-collapse: collapse;
+}
+.abiltable th {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px 3px 0;
+  text-align: left;
+  white-space: nowrap;
+  font-weight: normal;
+}
+.abiltable th img {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+}
+.abiltable td {
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--line);
+  text-align: center;
+  font-size: 12px;
+}
+.abiltable td.on {
+  background: rgba(224, 178, 90, 0.25);
+  color: var(--text);
+  font-weight: 600;
+}
+.abiltable td.on.unlock {
+  background: rgba(108, 197, 108, 0.25);
+}
+.abiltable tr.muted td {
+  border: 0;
+  color: var(--muted);
+}

@@ -19,6 +19,7 @@ export interface Item {
   slot: 'weapon' | 'vitality' | 'spirit'
   cost: number
   icon: string
+  components: number[] // items this one upgrades from (their cost is part of this one's)
 }
 export interface Ability {
   id: number
@@ -55,6 +56,7 @@ interface RawItem {
   image_webp?: string
   class_name?: string
   is_active_item?: boolean
+  component_items?: string[] | null
 }
 interface RawRank {
   tier: number
@@ -138,6 +140,7 @@ export async function loadAssets(): Promise<Assets> {
       color: h.colors?.ui ? `#${h.colors.ui.map((c) => c.toString(16).padStart(2, '0')).join('')}` : '#e0b25a',
     }))
     .sort((a, b) => a.name.localeCompare(b.name))
+  const idByClass = new Map(ri.map((i) => [i.class_name ?? '', i.id]))
   const items = ri
     .filter((i) => i.type === 'upgrade' && i.shopable && i.item_tier)
     .map((i) => ({
@@ -149,6 +152,7 @@ export async function loadAssets(): Promise<Assets> {
       slot: (i.item_slot_type ?? 'weapon') as Item['slot'],
       cost: i.cost ?? 0,
       icon: i.shop_image_webp ?? i.shop_image ?? i.image ?? '',
+      components: (i.component_items ?? []).map((c) => idByClass.get(c) ?? 0).filter((x) => x),
     }))
   const abilities = ri
     .filter((i) => i.type === 'ability')
