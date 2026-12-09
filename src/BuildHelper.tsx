@@ -25,7 +25,10 @@ import {
   refStats,
 } from './helperData'
 import { AllItems } from './helper/AllItems'
-import { AbilityGrid, BuildSheet, ItemsByStage, loadSheet, PHASE_PART, placeItem, sheetItems, sheetKey, suggestedSheet, type Sheet } from './helper/BuildSheet'
+import { AbilityGrid, ItemsByStage } from './helper/BuildSheet'
+import { BuildEditor } from './helper/BuildEditor'
+import { buildItems, emptyBuild, fromCode, fromSheet, loadBuild, putItem, saveBuild, suggestBuild, type Build } from './helper/build'
+import { NextItems } from './helper/Designer'
 import { autoBuild, situationalByPhase, spikeRoutes, type Route } from './helper/sheet'
 import { buyWindows, gameSample, openingFrom, styleGames, itemsByWorth, itemsStyle, soulClock, STYLE_HINT, STYLE_LABEL, styleAbilities, styleInputs, styleShares, worthInputs, type StyleId } from './helper/engine'
 import { clearShared, sharedFor } from './helper/shareBuild'
@@ -63,11 +66,12 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
   const weights = useWeights('lockr:score-weights2', WEIGHTS)
   const [styleId, setStyleState] = useState<StyleId>(() => (localStorage.getItem('lockr:style') as StyleId) || 'any')
   const setStyle = (s: StyleId) => (localStorage.setItem('lockr:style', s), setStyleState(s))
-  const [custom, setCustomState] = useState<Sheet | null>(() => loadSheet(base.heroId))
-  const [shared, setShared] = useState<Sheet | null>(() => sharedFor(base.heroId))
-  useEffect(() => setShared(sharedFor(base.heroId)), [base.heroId])
-  useEffect(() => setCustomState(loadSheet(base.heroId)), [base.heroId])
-  const setCustom = (s: Sheet | null) => (s ? localStorage.setItem(sheetKey(base.heroId), JSON.stringify(s)) : localStorage.removeItem(sheetKey(base.heroId)), setCustomState(s))
+  const [custom, setCustomState] = useState<Build | null>(() => loadBuild(hero))
+  const toBuild = (x: ReturnType<typeof sharedFor>): Build | null => (x?.code ? fromCode(x.code, assets) : x?.sheet ? fromSheet(x.sheet, hero) : null)
+  const [shared, setShared] = useState<Build | null>(() => toBuild(sharedFor(base.heroId)))
+  useEffect(() => setShared(toBuild(sharedFor(base.heroId))), [base.heroId])
+  useEffect(() => setCustomState(loadBuild(hero)), [base.heroId])
+  const setCustom = (b: Build | null) => (saveBuild(base.heroId, b), setCustomState(b))
 
   // whose games, and the soul clock (Oracle+ average souls by minute) that sets the phases and budgets
   const ctx: Ctx = base
@@ -119,19 +123,21 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
   }, [ratedAll, soulClockV, openIds, assets, ctx.source])
   const situ = useMemo(() => (rated && auto ? situationalByPhase(rated, assets, new Set([...auto.steps.lane, ...auto.steps.early, ...auto.steps.mid, ...auto.steps.late])) : null), [rated, auto, assets])
   if (import.meta.env.DEV) (window as unknown as { __lockr: unknown }).__lockr = { rated, auto, inputs, clock: clockQ.data, games: sample.data, assets, style }
-  const sheet: Sheet | null = useMemo(() => custom ?? (auto && rated && situ ? suggestedSheet(auto.steps, rated, situ) : null), [custom, auto, rated, situ])
-  const taken = useMemo(() => new Set(sheet ? sheetItems(sheet) : []), [sheet])
+  const empty = useMemo(() => emptyBuild(hero), [hero])
+  const build = custom ?? empty
+  const taken = useMemo(() => new Set(buildItems(build)), [build])
   const inSheet = (id: number) => taken.has(id)
-  /** Adds an item as an option in the section for its game stage (or the last section if that one was removed). */
+  /** Adds an item to the build: the first main category for its stage (or the last category). */
   const addToSheet = (id: number, phase = rated?.byId.get(id)?.phase ?? 3) => {
-    if (!sheet || inSheet(id)) return
-    const want = PHASE_PART[phase] ?? 'extra'
-    const part = sheet.parts.find((p) => p.id === want) ?? sheet.parts[sheet.parts.length - 1]
-    if (part) setCustom(placeItem(sheet, id, part.id, 'options'))
+    if (inSheet(id) || !build.cats.length) return
+    const c = build.cats.find((x) => !x.optional && x.phase === phase) ?? build.cats.find((x) => x.phase === phase) ?? build.cats[build.cats.length - 1]
+    setCustom(putItem(build, id, c.key))
   }
   const toggleEnemy = (id: number) =>
     setEnemies(enemies.includes(id) ? enemies.filter((e) => e !== id) : enemies.length < MAX_ENEMIES ? [...enemies, id] : enemies)
   const topOrder = useMemo(() => topAbilityOrders(abil.data ?? []), [abil.data])
+  const suggest = () =>
+    rated && auto && situ ? suggestBuild({ hero, assets, rated, steps: auto.steps, situ, opening, routes, abilities: topOrder[0]?.seq ?? [] }) : null
   const vsLoading = enemies.length > 0 && !vs.data && !vs.error
   const onOpen = setOpen
 
@@ -214,7 +220,7 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
           <span>
             <b>Someone shared a {hero.name} build with you</b>{' '}
             <span className="muted small">
-              ({shared.parts.reduce((a, p) => a + p.main.length, 0)} main items, {shared.parts.length} sections)
+              ({buildItems(shared).length} items, {shared.cats.length} categories)
             </span>
           </span>
           <button onClick={() => (setCustom(shared), setShared(null), clearShared(), document.getElementById('sec-build')?.scrollIntoView({ behavior: 'smooth' }))}>
@@ -227,25 +233,29 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
       )}
 
       <Section id="build" title="Your build" sub="The whole build in the order of the game, like the in-game build page: lane, power spike, mid and late core, optional and situational items, ability order.">
-        <BuildSheet
+        <BuildEditor
           assets={assets}
-          ctx={ctx}
           hero={hero}
           rated={rated}
           clock={soulClockV}
-          sheet={sheet}
-          custom={!!custom}
-          spike={auto?.spike ?? null}
-          spikes={auto?.spikes ?? []}
+          build={build}
+          saved={!!custom}
+          setBuild={setCustom}
+          suggest={suggest}
           opening={opening}
           routes={routes}
           windows={windows}
-          setSheet={setCustom}
-          enemies={enemies}
-          onOpen={onOpen}
+          situ={situ}
+          few={ctx.source !== 'ranks'}
+          abilityChoices={topOrder[0]?.max ?? []}
+          commonAbilities={topOrder[0]?.seq ?? []}
           endSouls={b?.avg_net_worth ?? 0}
-          abilities={abil.data ? <AbilityGrid assets={assets} orders={topOrder} baseWr={rated?.baseWr ?? 0.5} /> : <p className="muted small">Loading…</p>}
+          onOpen={onOpen}
         />
+        <h3 className="sheeth">Most played ability orders</h3>
+        {abil.data ? <AbilityGrid assets={assets} orders={topOrder} baseWr={rated?.baseWr ?? 0.5} /> : <p className="muted small">Loading…</p>}
+        <h3 className="sheeth">Best next items for this build</h3>
+        <NextItems assets={assets} ctx={ctx} build={build.cats.filter((c) => !c.optional).flatMap((c) => c.items.map((i) => i.id))} rated={rated} onAdd={(id) => addToSheet(id)} onOpen={onOpen} />
       </Section>
 
       <Section id="suggested" title="Best items by phase" sub="The top items for each phase of the game, with the other good options.">

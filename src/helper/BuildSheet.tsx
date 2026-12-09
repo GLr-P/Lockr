@@ -89,7 +89,7 @@ export const placeItem = (s: Sheet, id: number, partId: string, where: Where): S
   parts: without(s, id).parts.map((p) => (p.id === partId ? { ...p, [where]: [...(p[where] ?? []), id] } : p)),
 })
 
-interface Moment {
+export interface Moment {
   id: number
   part: string
   paidSouls: number // souls spent so far (this item included)
@@ -102,7 +102,7 @@ interface Moment {
 }
 
 /** Walk the main items in buy order: souls spent, upgrade paths, sells, investment after each buy and where spikes land. */
-function timeline(sheet: Sheet, assets: Assets, clock: Clock, value: (id: number) => number): Moment[] {
+export function timeline(sheet: Sheet, assets: Assets, clock: Clock, value: (id: number) => number): Moment[] {
   const order = sheet.parts.flatMap((p) => p.main.map((id) => ({ id, part: p.id })))
   const owned = ownership(
     order.map((o) => o.id),
@@ -863,11 +863,11 @@ function NextPaths({ assets, hero, rated, clock, sheet, few, onOpen }: { assets:
 }
 
 /** The lane as players really play it: an opening of three buys (with the common alternatives), then a choice of paths. */
-function LaneGuide({ assets, opening, routes, rated, onOpen }: { assets: Assets; opening: OpeningPick[]; routes: Route[][]; rated: RatedSet; onOpen: (id: number) => void }) {
+export function LaneGuide({ assets, opening, routes, rated, onOpen, onRoute }: { assets: Assets; opening: OpeningPick[]; routes: Route[][]; rated: RatedSet; onOpen: (id: number) => void; onRoute?: (ids: number[]) => void }) {
   if (!opening.length) return null
   const icon = (id: number) => {
     const it = assets.itemById.get(id)
-    return it ? <img key={id} src={it.icon} alt={it.name} title={it.name} onClick={() => onOpen(id)} /> : null
+    return it ? <img key={id} src={it.icon} alt={it.name} title={it.name} onClick={(e) => (e.stopPropagation(), onOpen(id))} /> : null
   }
   const PATH: Record<string, string> = { weapon: 'Gun spike', spirit: 'Spirit spike', vitality: 'Vitality spike' }
   return (
@@ -907,7 +907,7 @@ function LaneGuide({ assets, opening, routes, rated, onOpen }: { assets: Assets;
                   <span className={`investchip chip-${rs[0].slot}`}>{PATH[rs[0].slot]}</span>
                 </small>
                 {rs.map((r) => (
-                  <div key={r.items.join()} className="lgroute" title={`${r.items.map((id) => assets.itemById.get(id)?.name).join(' + ')}: ${compact(r.cost)} more souls, spike at about ${Math.round(r.minute)} min`}>
+                  <div key={r.items.join()} className={`lgroute${onRoute ? ' pick' : ''}`} onClick={() => onRoute?.(r.items)} title={`${r.items.map((id) => assets.itemById.get(id)?.name).join(' + ')}: ${compact(r.cost)} more souls, spike at about ${Math.round(r.minute)} min`}>
                     <span className="lgicons">{r.items.map(icon)}</span>
                     <small className="muted">
                       {r.items.map((id) => assets.itemById.get(id)?.name).join(' + ')} · {compact(r.cost)} · ~{Math.round(r.minute)}m

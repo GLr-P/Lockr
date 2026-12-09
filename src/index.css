@@ -2651,3 +2651,80 @@ span.itemicon {
 .lgicons { display: flex; gap: 3px; }
 .lgicons img { width: 28px; height: 28px; cursor: pointer; }
 @media (max-width: 800px) { .lgrow { grid-template-columns: 1fr; } }
+
+/* ---------- build editor (in-game style) ---------- */
+.geditor { display: grid; gap: 8px; }
+.gbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.gbuildname { flex: 1 1 220px; font-size: 16px; font-weight: 600; background: var(--panel2); border: 1px solid var(--line); color: var(--text); padding: 6px 10px; border-radius: 6px; }
+.gbar button.primary { background: var(--accent); color: #1a1408; border-color: var(--accent); font-weight: 600; }
+.gpaste { display: flex; gap: 6px; }
+.gpaste input { flex: 1; }
+.gmsg { color: var(--accent); margin: 0; }
+.gsum { margin: 0; }
+.ggrid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(340px, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 1150px) { .ggrid { grid-template-columns: 1fr; } }
+.gcats { display: grid; gap: 10px; }
+.gcat { background: #1c1b19; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; cursor: default; }
+.gcat.optional { background: #17222e; border-color: #2a4058; }
+.gcat.active { outline: 2px solid var(--accent); outline-offset: -1px; }
+.gcathead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.gcatname { font-weight: 600; font-size: 15px; background: transparent; border: 1px solid transparent; color: var(--text); padding: 2px 4px; border-radius: 4px; min-width: 120px; flex: 0 1 220px; }
+.gcatname:hover, .gcatname:focus, .gcatdesc:hover, .gcatdesc:focus { border-color: var(--line); background: rgba(0, 0, 0, 0.25); }
+.opttag { font-size: 10px; letter-spacing: 0.08em; font-weight: 700; color: #9cc6f0; background: #1f3a56; padding: 2px 6px; border-radius: 4px; }
+.gcatctl { margin-left: auto; display: flex; gap: 4px; align-items: center; font-size: 12px; color: var(--muted); }
+.gcatctl select { font-size: 12px; }
+.gcatctl button { padding: 1px 7px; }
+.gcatdesc { width: 100%; box-sizing: border-box; background: transparent; border: 1px solid transparent; color: var(--muted); font-size: 12px; padding: 2px 4px; border-radius: 4px; margin: 2px 0 6px; }
+.gitems { display: flex; flex-wrap: wrap; gap: 6px; min-height: 92px; align-items: stretch; }
+.gitem { position: relative; width: 86px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; padding: 5px 3px 4px; border-radius: 6px; background: #262420; border-top: 3px solid var(--weapon); cursor: grab; }
+.gitem.slot-vitality { border-top-color: var(--vitality); }
+.gitem.slot-spirit { border-top-color: var(--spirit); }
+.gitem img { width: 44px; height: 44px; }
+.gitem .gname { font-size: 11px; line-height: 1.15; }
+.gitem small { font-size: 10px; }
+.gitem.sel { outline: 2px solid var(--accent); }
+.gitem.gone { opacity: 0.55; }
+.gitem.spike { box-shadow: 0 0 0 1px var(--accent) inset; }
+.gitem .gnote { color: #cfc6b4; font-style: italic; line-height: 1.15; }
+.gitem .gtag { color: var(--muted); }
+.gitem .gx { position: absolute; top: 1px; right: 1px; padding: 0 5px; font-size: 12px; line-height: 16px; opacity: 0; background: rgba(0, 0, 0, 0.6); border: none; color: var(--text); border-radius: 4px; }
+.gitem:hover .gx { opacity: 1; }
+.gdrop { flex: 1 1 120px; min-width: 120px; display: flex; align-items: center; justify-content: center; border: 1px dashed var(--line); border-radius: 6px; padding: 6px; text-align: center; }
+.gselbar { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+.gselbar input { flex: 1; }
+.gaddcat { display: flex; gap: 6px; }
+.gside { display: grid; gap: 12px; position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow: auto; }
+.gguide, .gshop, .gabil { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+.gguide h4 { margin: 10px 0 4px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.gguide .laneguide { margin: 4px 0; }
+.gguide .lgrow { grid-template-columns: 1fr; }
+.gguide .lgcol { grid-template-columns: 1fr; }
+.lgroute.pick { cursor: pointer; }
+.lgroute.pick:hover { background: rgba(255, 255, 255, 0.06); }
+.gpath { margin: 4px 0 8px; }
+.gchips { display: flex; flex-wrap: wrap; gap: 4px; }
+.gchip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 6px 2px 3px; border-radius: 6px; background: #262420; border-left: 3px solid var(--weapon); cursor: pointer; font-size: 12px; }
+.gchip.slot-vitality { border-left-color: var(--vitality); }
+.gchip.slot-spirit { border-left-color: var(--spirit); }
+.gchip img { width: 22px; height: 22px; }
+.gchip:hover { background: #312e29; }
+.gchip.have, .gshopitem.have { opacity: 0.45; }
+.gshophead { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.gshophead input { margin-left: auto; width: 110px; }
+.gshophead .tab.on { border-color: var(--accent); color: var(--accent); }
+.gtiers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.gtier { display: grid; gap: 3px; align-content: start; }
+.gshopitem { display: grid; grid-template-columns: 24px 1fr auto; gap: 4px; align-items: center; font-size: 11px; line-height: 1.1; padding: 2px; border-radius: 4px; cursor: pointer; background: #22201d; }
+.gshopitem:hover { background: #312e29; }
+.gshopitem img { width: 24px; height: 24px; }
+.gabilpick { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; align-items: center; }
+.gabilpick button img { width: 20px; height: 20px; vertical-align: middle; }
+.gabilseq { display: flex; flex-wrap: wrap; gap: 4px; }
+.gabilstep { display: inline-flex; flex-direction: column; align-items: center; font-size: 10px; color: var(--muted); }
+.gabilstep img { width: 28px; height: 28px; }
+.geditor button:not(.link):not(.gx) { padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel2); color: var(--text); cursor: pointer; }
+.geditor button:not(.link):not(.gx):hover { border-color: var(--accent); }
+.geditor button:disabled { opacity: 0.4; cursor: default; }
+.geditor .gbar button.primary { background: var(--accent); color: #1a1408; border-color: var(--accent); font-weight: 600; }
+.geditor .gcatctl button { padding: 1px 7px; }
+.geditor button.link { background: none; border: 0; color: var(--accent); cursor: pointer; padding: 0 4px; }
