@@ -107,22 +107,28 @@ export function spent(ids: number[], assets: Assets, before: number[] = []): num
  * Fastest good way to the 4,800 spike in one slot from what is already owned: every set of up to 4 good items (phase
  * up to mid game) that gets the slot there is tried. Sets within 800 souls of the cheapest compete on rating.
  */
-export function spikeFor(slot: Slot, owned: number[], rated: RatedSet, assets: Assets, hero: Hero, clock: Clock, minN: number, feeds: (id: number) => boolean = () => false): SpikePlan | null {
+export interface SpikeOpts {
+  maxPhase?: number // latest phase an item may belong to
+  maxSet?: number // most items in one set
+  minPoints?: number // weakest Score allowed
+}
+export function spikeFor(slot: Slot, owned: number[], rated: RatedSet, assets: Assets, hero: Hero, clock: Clock, minN: number, feeds: (id: number) => boolean = () => false, o: SpikeOpts = {}): SpikePlan | null {
+  const { maxPhase = 2, maxSet = 4, minPoints = 0 } = o
   const tier = hero.investments[slot].find((t) => t.at === SPIKE_AT) ?? hero.investments[slot].find((t) => t.at >= SPIKE_AT)
   if (!tier) return null
   const have = slotSouls(owned, assets)[slot]
   const ownedCost = spent(owned, assets)
   if (have >= SPIKE_AT) return null
   const pool = rated.items
-    .filter((r) => r.item.slot === slot && r.phase <= 2 && r.item.tier <= 3 && r.matches >= minN && !owned.includes(r.item.id))
+    .filter((r) => r.item.slot === slot && r.phase <= maxPhase && r.item.tier <= 3 && r.matches >= minN && r.points >= minPoints && r.pick >= 0.03 && !owned.includes(r.item.id))
     .sort((a, b) => b.score - a.score)
     .slice(0, 12)
   const sets: { set: Rated[]; cost: number; value: number }[] = []
   const n = pool.length
   for (let mask = 1; mask < 1 << n; mask++) {
     const set: Rated[] = []
-    for (let i = 0; i < n && set.length <= 4; i++) if (mask & (1 << i)) set.push(pool[i])
-    if (set.length > 4) continue
+    for (let i = 0; i < n && set.length <= maxSet; i++) if (mask & (1 << i)) set.push(pool[i])
+    if (set.length > maxSet) continue
     const ids = set.sort((a, b) => a.item.cost - b.item.cost).map((r) => r.item.id)
     if (slotSouls([...owned, ...ids], assets)[slot] < SPIKE_AT) continue
     const cost = spent(ids, assets, owned)
@@ -167,66 +173,82 @@ export function mainSlotOf(ids: number[], assets: Assets): Slot {
 }
 
 /**
- * The suggested build. Each phase is filled with its best-rated items (rating, not popularity) up to the souls an average
- * Oracle+ player earns in that phase (soul clock), lane items that upgrade into later core count extra, and the fastest
- * good spike (from what the lane already owns) goes first in the next phase. Late game fills the build to 12 slots.
+ * The suggested build, in two parts (how strong players build):
+ *  1. Spike race: the cheapest good items that take weapon, spirit and vitality each to the 4,800 investment spike,
+ *     earliest spike first (the build's main slot wins near-ties). Cheap items come first, so they make up the lane.
+ *  2. Luxury: the best tier 3-4 items, strongly favouring the main slot, until the souls of mid game run out and then until
+ *     12 slots are held. Situational answers (defence, cleanse, anti-heal, sustain, escape) stay in the situational rows.
  */
-export function autoBuild(rated: RatedSet, assets: Assets, hero: Hero, clock: Clock, fewPlayers: boolean): { steps: SheetSteps; spike: SpikePlan | null; spikes: SpikePlan[] } {
+export const STAPLE_PICK = 0.5
+
+export function autoBuild(rated: RatedSet, assets: Assets, hero: Hero, clock: Clock, fewPlayers: boolean, mainSlotIn?: Slot): { steps: SheetSteps; spike: SpikePlan | null; spikes: SpikePlan[] } {
   const minN = fewPlayers ? MIN_GAMES.few : MIN_GAMES.ranks
-  const ok = (r: Rated) => r.matches >= minN && r.item.tier <= 4
-  const byScore = (a: Rated, b: Rated) => b.score - a.score
-  const ends = [...clock.phaseSouls] // souls at the end of lane, early, mid
-  const budget = [ends[0], ends[1] - ends[0], ends[2] - ends[1]]
+  const ok = (r: Rated) => r.matches >= minN && !SITU_CLASSES.has(r.item.className)
+  const lux = rated.items.filter((r) => ok(r) && r.item.tier >= 3 && r.points >= 30 && r.pick >= 0.03) // rare items' win rates are mostly luck
+  const mainSlot = mainSlotIn ?? mainSlotOf([...lux].sort((x, y) => y.score - x.score).slice(0, 8).map((r) => r.item.id), assets)
+  const feeds = (id: number) => lux.some((r) => r.item.components.includes(id))
 
-  // late core first, so lane/early components of it get a bonus (their souls aren't lost)
-  const lateCore = rated.items.filter((r) => r.phase === 3 && ok(r)).sort(byScore).slice(0, 6)
-  const midCore = rated.items.filter((r) => r.phase === 2 && ok(r)).sort(byScore).slice(0, 6)
-  const feeds = (id: number) => [...lateCore, ...midCore].some((r) => r.item.components.includes(id))
-  const mainSlot = mainSlotOf([...midCore, ...lateCore].map((r) => r.item.id), assets)
+  // 0. staples: items at least half of these players buy and that do fine (the playstyle's identity, e.g. Extra Charge →
+  // Rapid Recharge on spirit Holliday). Popularity alone counts for little, but near-universal picks are no fashion.
+  const build: number[] = rated.items
+    .filter((r) => r.pick >= STAPLE_PICK && r.points >= 40 && r.item.tier <= 3 && r.matches >= minN)
+    .sort((x, y) => x.item.cost - y.item.cost)
+    .map((r) => r.item.id)
 
-  const build: number[] = []
-  const fill = (phase: number, cap: number, first: number[] = [], maxItems = 8) => {
-    const out: number[] = []
-    let s = 0
-    for (const id of first) {
-      if (build.includes(id)) continue
-      s += paid(id, build, assets)
-      build.push(id)
-      out.push(id)
+  // 1. spike race (from the staples)
+  const spikes: SpikePlan[] = []
+  const lateCut = clock.phaseSouls[1] // souls at 20 min
+  for (let k = 0; k < SLOT_NAMES.length; k++) {
+    const opts = SLOT_NAMES.filter((sl) => !spikes.some((p) => p.slot === sl))
+      .map((sl) => spikeFor(sl, build, rated, assets, hero, clock, minN, feeds, { maxPhase: 1, maxSet: 5, minPoints: 45 }))
+      .filter((p): p is SpikePlan => !!p && spent(build, assets) + p.cost <= lateCut * 1.15)
+    if (!opts.length) break
+    opts.sort((x, y) => x.minute - (x.slot === mainSlot ? 2 : 0) - (y.minute - (y.slot === mainSlot ? 2 : 0)))
+    spikes.push(opts[0])
+    build.push(...opts[0].items)
+  }
+  // cheap first; components before their upgrades
+  const order = [...build].sort((x, y) => (assets.itemById.get(x)?.cost ?? 0) - (assets.itemById.get(y)?.cost ?? 0))
+  for (let i = 0; i < order.length; i++) {
+    const it = assets.itemById.get(order[i])
+    const j = order.findIndex((o, k) => k > i && it?.components.includes(o))
+    if (j > i) {
+      const [c] = order.splice(j, 1)
+      order.splice(i, 0, c)
+      i--
     }
-    const pool = rated.items
-      .filter((r) => r.phase === phase && ok(r) && !build.includes(r.item.id))
-      .sort((a, b) => b.score + (feeds(b.item.id) ? 0.2 : 0) - (a.score + (feeds(a.item.id) ? 0.2 : 0)))
-    for (const r of pool) {
-      if (out.length >= maxItems) break
-      const c = paid(r.item.id, build, assets)
-      if (s + c > cap) continue
-      s += c
-      build.push(r.item.id)
-      out.push(r.item.id)
-    }
-    return out
+  }
+  const lane: number[] = []
+  const early: number[] = []
+  let soFar = 0
+  for (const id of order) {
+    soFar += paid(id, [...lane, ...early], assets)
+    ;(soFar <= clock.phaseSouls[0] * 1.05 ? lane : early).push(id)
   }
 
-  const lane = fill(0, budget[0], [], 6)
-  const spikes = spikeOptions(lane, mainSlot, rated, assets, hero, clock, minN, feeds)
-  const spike = spikes[0] ?? null
-  const early = fill(1, budget[1], spike?.items ?? [])
-  const mid = fill(2, budget[2])
-  // late: best late items until 12 slots are held at the end
+  // 2. luxury
+  const owned = [...lane, ...early]
+  const luxValue = (r: Rated) => r.score + (r.item.slot === mainSlot ? 0.5 : r.item.slot === 'vitality' ? 0 : -0.4) + (r.item.components.some((c) => owned.includes(c)) ? 0.2 : 0)
+  const mid: number[] = []
   const late: number[] = []
-  for (const r of rated.items.filter((r) => r.phase === 3 && ok(r)).sort(byScore)) {
-    const held = ownership([...build, r.item.id], assets).filter((o) => !o.consumedBy && !o.sold).length
-    if (late.length >= 5 || (held > SLOTS && late.length >= 2)) break
-    build.push(r.item.id)
-    late.push(r.item.id)
+  let total = spent(owned, assets)
+  for (const r of [...lux].sort((x, y) => luxValue(y) - luxValue(x))) {
+    if (owned.includes(r.item.id)) continue
+    const c = paid(r.item.id, owned, assets)
+    if (total + c <= clock.phaseSouls[2] * 1.05) {
+      mid.push(r.item.id)
+    } else {
+      const held = ownership([...owned, r.item.id], assets).filter((o) => !o.consumedBy && !o.sold).length
+      if (late.length >= 6 || (held > SLOTS && late.length >= 3)) break
+      late.push(r.item.id)
+    }
+    owned.push(r.item.id)
+    total += c
   }
-  const inOrder = (ids: number[]) => [...ids].sort((a, b) => (rated.byId.get(a)?.soulsAtBuy ?? 0) - (rated.byId.get(b)?.soulsAtBuy ?? 0))
-  // a phase's own items in the order players buy them; spike items stay first
-  const sp = new Set(spike?.items ?? [])
+  const inOrder = (ids: number[]) => [...ids].sort((x, y) => (rated.byId.get(x)?.soulsAtBuy ?? 0) - (rated.byId.get(y)?.soulsAtBuy ?? 0))
   return {
-    steps: { lane: inOrder(lane), early: [...early.filter((id) => sp.has(id)), ...inOrder(early.filter((id) => !sp.has(id)))], mid: inOrder(mid), late: inOrder(late) },
-    spike,
+    steps: { lane, early, mid: inOrder(mid), late: inOrder(late) },
+    spike: spikes.find((p) => p.slot === mainSlot) ?? spikes[0] ?? null,
     spikes,
   }
 }
@@ -300,6 +322,8 @@ const SITU: { why: string; classes: string[] }[] = [
   { why: 'cleanse', classes: ['upgrade_debuff_reducer', 'upgrade_reduce_debuff_duration', 'upgrade_unstoppable', 'upgrade_auto_cleanse', 'upgrade_spellbreaker'] },
   { why: 'escape', classes: ['upgrade_warp_stone', 'upgrade_rocket_booster', 'upgrade_magic_carpet', 'upgrade_self_bubble', 'upgrade_cloaking_device_active', 'upgrade_phantom_strike', 'upgrade_sprint_booster', 'upgrade_cardio_calibrator'] },
 ]
+const SITU_CLASSES = new Set(SITU.flatMap((g) => g.classes))
+
 /** Why an item is a situational pick ("vs gun", "sustain"…). */
 export const situWhy = (it?: Item) => (it && SITU.find((g) => g.classes.includes(it.className))?.why) || 'situational'
 

@@ -290,7 +290,7 @@ export function styleInputs(all: Inputs, games: Game[], style: StyleId, assets: 
     for (let ph = 0; ph < PHASES.length; ph++) {
       const a = agg?.phases.find((x) => x.phase === ph)
       const s = smp?.get(ph)
-      if (!s) continue // the style never buys it here
+      if (!s || s.matches < 15) continue // the style (almost) never buys it here
       // pick rate from the style's games; lift = style lift blended toward the all-games lift
       const n = (s.matches / mine.length) * scale
       const aLift = a ? (a.wins - a.expected) / a.matches : 0

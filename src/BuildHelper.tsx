@@ -101,8 +101,9 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
     [inputs, assets, enemies, vs.data, wpa.data, weights.w, ctx.source, ref.data, style],
   )
   const soulClockV = clockQ.data ?? null
-  const auto = useMemo(() => (rated && soulClockV ? autoBuild(rated, assets, hero, soulClockV, ctx.source !== 'ranks') : null), [rated, soulClockV, assets, hero, ctx.source])
+  const auto = useMemo(() => (rated && soulClockV ? autoBuild(rated, assets, hero, soulClockV, ctx.source !== 'ranks', style === 'spirit' ? 'spirit' : style === 'gun' ? 'weapon' : undefined) : null), [rated, soulClockV, assets, hero, ctx.source, style])
   const situ = useMemo(() => (rated && auto ? situationalByPhase(rated, assets, new Set([...auto.steps.lane, ...auto.steps.early, ...auto.steps.mid, ...auto.steps.late])) : null), [rated, auto, assets])
+  if (import.meta.env.DEV) (window as unknown as { __lockr: unknown }).__lockr = { rated, auto, inputs, clock: clockQ.data }
   const sheet: Sheet | null = useMemo(() => custom ?? (auto && rated && situ ? suggestedSheet(auto.steps, rated, situ) : null), [custom, auto, rated, situ])
   const taken = useMemo(() => new Set(sheet ? sheetItems(sheet) : []), [sheet])
   const inSheet = (id: number) => taken.has(id)
