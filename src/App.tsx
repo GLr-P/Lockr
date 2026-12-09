@@ -113,7 +113,7 @@ export default function App() {
           )}
         </div>
 
-        {heroTab && (
+        {(heroTab || route.tab === 'heroes') && (
           <DataPicker
             assets={assets}
             filters={filters}
