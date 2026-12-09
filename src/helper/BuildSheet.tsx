@@ -8,7 +8,8 @@ import type { Ctx } from '../helperData'
 import { compact, pct } from '../stats'
 import { NextItems, SLOT_INFO } from './Designer'
 import { ownership, paid, situational, SLOTS, SPIKE_AT, type Clock, type Group, type SheetSteps, type SpikePlan } from './sheet'
-import { ScoreBadge, tip, type Rated, type RatedSet } from './shared'
+import { shareLink } from './shareBuild'
+import { itemDesc, ScoreBadge, tip, type Rated, type RatedSet } from './shared'
 
 export interface SheetPart {
   id: string
@@ -157,6 +158,7 @@ export function BuildSheet(props: {
   const { assets, ctx, hero, rated, clock, sheet, custom, spike, setSheet, enemies, onOpen, abilities, endSouls } = props
   const [adding, setAdding] = useState<{ part: string; where: Where } | null>(null)
   const [copied, setCopied] = useState(false)
+  const [linked, setLinked] = useState(false)
 
   const times = useMemo(() => (sheet && clock ? timeline(sheet, assets, clock, (id) => rated?.byId.get(id)?.score ?? -9) : []), [sheet, clock, assets, rated])
   const all = sheet ? sheetItems(sheet) : []
@@ -212,6 +214,12 @@ export function BuildSheet(props: {
           {last && <span className="muted"> · done at about {Math.round(last.minute)} min</span>}
         </span>
         <button onClick={() => navigator.clipboard.writeText(asText()).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)))}>{copied ? 'Copied' : 'Copy build'}</button>
+        <button
+          onClick={() => navigator.clipboard.writeText(shareLink(hero.id, sheet)).then(() => (setLinked(true), setTimeout(() => setLinked(false), 1800)))}
+          title="Copy a link that opens this exact build (sections, order and options) for anyone"
+        >
+          {linked ? 'Link copied' : 'Share link'}
+        </button>
         <button onClick={addPart}>Add section</button>
         {custom ? (
           <button className="link" onClick={() => setSheet(null)}>
@@ -385,7 +393,7 @@ function SheetCard(props: {
   const it = assets.itemById.get(t.id)!
   const into = t.consumedBy ? assets.itemById.get(t.consumedBy)?.name : undefined
   return (
-    <div className={`sheetcard slot-${it.slot}${t.sold || t.consumedBy ? ' gone' : ''}${t.spike ? ' spikecard' : ''}`} title={r ? tip(r) : it.name}>
+    <div className={`sheetcard slot-${it.slot}${t.sold || t.consumedBy ? ' gone' : ''}${t.spike ? ' spikecard' : ''}`} title={r ? tip(r) : `${it.name}\n\n${itemDesc(it)}`}>
       <img src={it.icon} alt={it.name} onClick={() => onOpen(it.id)} />
       <span className="sheetname" onClick={() => onOpen(it.id)}>
         {it.name}
@@ -437,7 +445,7 @@ function OptionCard(props: {
   const { item, r, onOpen, onMain, onRemove, onMove, parts, here, onPlace } = props
   if (!item) return null
   return (
-    <div className={`optcard slot-${item.slot}`} title={r ? tip(r) : item.name}>
+    <div className={`optcard slot-${item.slot}`} title={r ? tip(r) : `${item.name}\n\n${itemDesc(item)}`}>
       <img src={item.icon} alt={item.name} onClick={() => onOpen(item.id)} />
       <span className="itemname" onClick={() => onOpen(item.id)}>
         {item.name}
@@ -518,7 +526,7 @@ function ItemPicker({ assets, rated, phases, taken, target, onPick, onClose }: {
         {list.map((it) => {
           const r = rated.byId.get(it.id)
           return (
-            <button key={it.id} className={`pickitem slot-${it.slot}${taken.has(it.id) ? ' taken' : ''}`} onClick={() => onPick(it.id)} title={r ? tip(r) : `${it.name} (${it.cost.toLocaleString()} souls): rarely bought on this hero`}>
+            <button key={it.id} className={`pickitem slot-${it.slot}${taken.has(it.id) ? ' taken' : ''}`} onClick={() => onPick(it.id)} title={r ? tip(r) : `${it.name} (${it.cost.toLocaleString()} souls): rarely bought on this hero\n\n${itemDesc(it)}`}>
               <img src={it.icon} alt="" />
               <span>{it.name}</span>
               <small className="muted">
@@ -586,7 +594,7 @@ function SitGroup({ g, onOpen, onAdd }: { g: Group; onOpen: (id: number) => void
       {g.items.map(({ item, r }) => (
         <div key={item.id} className={`nextitem slot-${item.slot}`}>
           <img src={item.icon} alt="" onClick={() => onOpen(item.id)} />
-          <span className="itemname" onClick={() => onOpen(item.id)} title={r ? tip(r) : item.name}>
+          <span className="itemname" onClick={() => onOpen(item.id)} title={r ? tip(r) : `${item.name}\n\n${itemDesc(item)}`}>
             {item.name}
             <small className="muted">
               {r && <ScoreBadge points={r.points} />} {compact(item.cost)}
@@ -646,7 +654,7 @@ export function AbilityGrid({ assets, orders, baseWr }: { assets: Assets; orders
             const a = assets.abilityById.get(id)
             return (
               <tr key={id}>
-                <th>
+                <th title={a?.desc ? `${a.name}: ${a.desc}` : a?.name}>
                   {a?.icon ? <img src={a.icon} alt="" /> : null}
                   <span className="small">{a?.name ?? '?'}</span>
                 </th>
@@ -704,7 +712,7 @@ export function ItemsByStage({ assets, rated, taken, onOpen, onAdd }: { assets: 
               {titles[c]} <span className="muted small">{list.length}</span>
             </b>
             {list.map(({ item, r }) => (
-              <div key={item.id} className={`stageitem slot-${item.slot}${taken.has(item.id) ? ' taken' : ''}`} title={r ? tip(r) : `${item.name}: rarely bought on this hero`}>
+              <div key={item.id} className={`stageitem slot-${item.slot}${taken.has(item.id) ? ' taken' : ''}`} title={r ? tip(r) : `${item.name}: rarely bought on this hero\n\n${itemDesc(item)}`}>
                 <img src={item.icon} alt="" onClick={() => onOpen(item.id)} />
                 <span className="itemname" onClick={() => onOpen(item.id)}>
                   {item.name}

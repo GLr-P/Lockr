@@ -154,7 +154,7 @@ export function AbilityIcons({ assets, ids }: { assets: Assets; ids: number[] })
         return (
           <span key={id}>
             {i > 0 && <span className="muted">›</span>}
-            {a?.icon ? <img src={a.icon} alt={a.name} title={a.name} /> : <span title={a?.name}>?</span>}
+            {a?.icon ? <img src={a.icon} alt={a.name} title={a.desc ? `${a.name}: ${a.desc}` : a.name} /> : <span title={a?.name}>?</span>}
           </span>
         )
       })}
@@ -162,9 +162,39 @@ export function AbilityIcons({ assets, ids }: { assets: Assets; ids: number[] })
   )
 }
 
+/** One-line summary of what an item does (stats and effect), for tooltips. */
+export const itemDesc = (it: Item) =>
+  it.info
+    .map((i) => [i.stats.join(', '), i.text].filter(Boolean).join('. '))
+    .filter(Boolean)
+    .join(' | ')
+
 export const tip = (r: Rated) =>
   `${r.item.name} (${r.item.cost.toLocaleString()} souls): Score ${r.points}/100, ${pct(r.wins / r.matches)} win, bought by ${pct(r.pick, 0)} in ${PHASES[r.phase].name.toLowerCase()} at about ${compact(r.soulsAtBuy)} souls · ${compact(r.matches)} games` +
-  (r.vs !== null ? ` · vs your enemies ${signedPct(r.vs)}%` : '')
+  (r.vs !== null ? ` · vs your enemies ${signedPct(r.vs)}%` : '') +
+  (r.item.info.length ? `\n\n${itemDesc(r.item)}` : '')
+
+/** What the item does, laid out like the shop tooltip. */
+export function ItemInfoBox({ item }: { item: Item }) {
+  if (!item.info.length) return null
+  return (
+    <div className="iteminfo">
+      {item.info.map((i, k) => (
+        <div key={k} className={`infosec info-${i.kind}`}>
+          {i.kind && i.kind !== 'innate' && <span className="infokind">{i.kind}</span>}
+          {i.stats.length > 0 && (
+            <div className="infostats">
+              {i.stats.map((st) => (
+                <span key={st}>{st}</span>
+              ))}
+            </div>
+          )}
+          {i.text && <p>{i.text}</p>}
+        </div>
+      ))}
+    </div>
+  )
+}
 
 export function ItemRowBtn({ r, onOpen, showVs }: { r: Rated; onOpen: (id: number) => void; showVs: boolean }) {
   return (

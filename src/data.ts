@@ -20,11 +20,18 @@ export interface Item {
   cost: number
   icon: string
   components: number[] // items this one upgrades from (their cost is part of this one's)
+  info: ItemInfo[] // what it does, as in the shop tooltip
+}
+export interface ItemInfo {
+  kind: string // innate, passive, active…
+  text: string
+  stats: string[] // e.g. "+85% Weapon Damage"
 }
 export interface Ability {
   id: number
   name: string
   icon: string
+  desc: string
 }
 export interface Rank {
   tier: number
@@ -57,6 +64,49 @@ interface RawItem {
   class_name?: string
   is_active_item?: boolean
   component_items?: string[] | null
+  description?: { desc?: string } | null
+  properties?: Record<string, { value?: string | number; label?: string; postfix?: string; prefix?: string; disable_value?: string } | undefined> | null
+  tooltip_sections?: { section_type?: string; section_attributes?: { loc_string?: string; properties?: string[]; elevated_properties?: string[] }[] }[] | null
+}
+
+/** Shop text to plain words: drops inline icons and markup, fills {s:Property} values. */
+export function plainText(html: string, props: RawItem['properties'] = null): string {
+  return html
+    .replace(/<svg[\s\S]*?<\/svg>/g, '')
+    .replace(/<br\s*\/?>/g, ' ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/\{s:(\w+)\}/g, (_, k: string) => {
+      const p = props?.[k]
+      return p?.value !== undefined ? `${p.value}${p.postfix ?? ''}` : ''
+    })
+    .replace(/\{[^}]*\}/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function statLine(p: NonNullable<NonNullable<RawItem['properties']>[string]>): string | null {
+  const v = String(p.value ?? '')
+  if (!p.label || !v || v === '0' || v === p.disable_value) return null
+  const pre = (p.prefix ?? '').replace('{s:sign}', v.startsWith('-') ? '' : '+')
+  return `${pre}${v}${p.postfix ?? ''} ${p.label}`
+}
+
+function itemInfo(i: RawItem): ItemInfo[] {
+  const out: ItemInfo[] = []
+  for (const sec of i.tooltip_sections ?? []) {
+    for (const a of sec.section_attributes ?? []) {
+      const stats = [...(a.properties ?? []), ...(a.elevated_properties ?? [])]
+        .map((k) => i.properties?.[k])
+        .filter((p): p is NonNullable<typeof p> => !!p)
+        .map(statLine)
+        .filter((x): x is string => !!x)
+      const text = a.loc_string ? plainText(a.loc_string, i.properties) : ''
+      if (text || stats.length) out.push({ kind: sec.section_type ?? '', text, stats })
+    }
+  }
+  if (!out.length && i.description?.desc) out.push({ kind: '', text: plainText(i.description.desc, i.properties), stats: [] })
+  return out
 }
 interface RawRank {
   tier: number
@@ -153,10 +203,11 @@ export async function loadAssets(): Promise<Assets> {
       cost: i.cost ?? 0,
       icon: i.shop_image_webp ?? i.shop_image ?? i.image ?? '',
       components: (i.component_items ?? []).map((c) => idByClass.get(c) ?? 0).filter((x) => x),
+      info: itemInfo(i),
     }))
   const abilities = ri
     .filter((i) => i.type === 'ability')
-    .map((i) => ({ id: i.id, name: i.name, icon: i.image_webp ?? i.image ?? '' }))
+    .map((i) => ({ id: i.id, name: i.name, icon: i.image_webp ?? i.image ?? '', desc: i.description?.desc ? plainText(i.description.desc, i.properties) : '' }))
   const ranks = rr.map((r) => ({ tier: r.tier, name: r.name, icon: r.images.small_subrank1_webp ?? r.images.large_webp ?? r.images.large ?? '' }))
   const lastPatch = days.length ? Math.floor(Date.parse(days[0]) / 1000) : 0
   return {

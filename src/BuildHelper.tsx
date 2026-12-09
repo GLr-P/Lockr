@@ -32,7 +32,8 @@ import {
 import { AllItems } from './helper/AllItems'
 import { AbilityGrid, BuildSheet, ItemsByStage, loadSheet, PHASE_PART, placeItem, sheetItems, sheetKey, suggestedSheet, type Sheet } from './helper/BuildSheet'
 import { autoBuild, fitClock } from './helper/sheet'
-import { AbilityIcons, Card, ItemIcon, ItemRowBtn, rate, ScoreBadge, topAbilityOrders, WEIGHTS, type Rated, type RatedSet } from './helper/shared'
+import { clearShared, sharedFor } from './helper/shareBuild'
+import { AbilityIcons, Card, ItemIcon, ItemInfoBox, ItemRowBtn, rate, ScoreBadge, topAbilityOrders, WEIGHTS, type Rated, type RatedSet } from './helper/shared'
 import { Spikes } from './helper/Spikes'
 import { knownPlayer, loadScene } from './known'
 import { leaderboardStatus } from './players'
@@ -65,6 +66,8 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
   const [styleId, setStyleState] = useState<StyleId>(() => (localStorage.getItem('lockr:style') as StyleId) || 'any')
   const setStyle = (s: StyleId) => (localStorage.setItem('lockr:style', s), setStyleState(s))
   const [custom, setCustomState] = useState<Sheet | null>(() => loadSheet(base.heroId))
+  const [shared, setShared] = useState<Sheet | null>(() => sharedFor(base.heroId))
+  useEffect(() => setShared(sharedFor(base.heroId)), [base.heroId])
   useEffect(() => setCustomState(loadSheet(base.heroId)), [base.heroId])
   const setCustom = (s: Sheet | null) => (s ? localStorage.setItem(sheetKey(base.heroId), JSON.stringify(s)) : localStorage.removeItem(sheetKey(base.heroId)), setCustomState(s))
 
@@ -181,6 +184,23 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
           </button>
         )}
       </div>
+
+      {shared && (
+        <div className="sharedbar">
+          <span>
+            <b>Someone shared a {hero.name} build with you</b>{' '}
+            <span className="muted small">
+              ({shared.parts.reduce((a, p) => a + p.main.length, 0)} main items, {shared.parts.length} sections)
+            </span>
+          </span>
+          <button onClick={() => (setCustom(shared), setShared(null), clearShared(), document.getElementById('sec-build')?.scrollIntoView({ behavior: 'smooth' }))}>
+            Use it{custom ? ' (replaces yours)' : ''}
+          </button>
+          <button className="link" onClick={() => (setShared(null), clearShared())}>
+            dismiss
+          </button>
+        </div>
+      )}
 
       <Section id="build" title="Your build" sub="The whole build in the order of the game, like the in-game build page: lane, power spike, mid and late core, optional and situational items, ability order.">
         <BuildSheet
@@ -671,6 +691,7 @@ function ItemPanel(props: {
           </small>
         </div>
       </div>
+      <ItemInfoBox item={it} />
       <button className="addbuild" onClick={onAdd} disabled={inBuild}>
         {inBuild ? 'In your build' : '+ Add to my build'}
       </button>
