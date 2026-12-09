@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
+import { proAccountIds } from './known'
 import type { Assets, Filters, Item } from './data'
 import { baseStats, comboStats, itemStats, timingStats, wpaStats, type Combo, type Scope, type TimingRow, type Wpa } from './queries'
 import { clock, compact, expectedComboWinRate, pct, signedPct, toItemRows, wilson, type ItemRow } from './stats'
@@ -35,10 +36,13 @@ export function BuildExplorer(props: {
   setHave: (ids: number[]) => void
   enemy: number
   setEnemy: (id: number) => void
+  prosOnly?: boolean
 }) {
-  const { assets, filters, heroId, have, setHave, enemy, setEnemy } = props
+  const { assets, filters, heroId, have, setHave, enemy, setEnemy, prosOnly } = props
+  const pros = useLoad(() => (prosOnly ? proAccountIds() : Promise.resolve(undefined)), [prosOnly])
   const [view, setView] = useState<'items' | 'combos'>('items')
-  const scope = useMemo<Scope>(() => ({ assets, filters, heroId, have, enemy }), [assets, filters, heroId, have, enemy])
+  const scope = useMemo<Scope>(() => ({ assets, filters, heroId, have, enemy, accounts: pros.data ?? undefined }), [assets, filters, heroId, have, enemy, pros.data])
+  if (prosOnly && !pros.data) return <p className="muted">Loading the pro list…</p>
 
   return (
     <section>

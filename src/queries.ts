@@ -9,11 +9,13 @@ export interface Scope {
   heroId: number
   have: number[] // items already chosen: only matches where the player bought all of them
   enemy: number // 0 = any enemy
+  accounts?: number[] // only these players' games (any rank), e.g. pros
 }
 
 const scopeParams = (s: Scope, have = s.have): Params => ({
-  ...filterParams(s.filters, s.assets, s.heroId),
+  ...filterParams(s.accounts ? { ...s.filters, minTier: 0, maxTier: 11 } : s.filters, s.assets, s.heroId),
   hero_id: s.heroId,
+  account_ids: s.accounts,
   include_item_ids: have.length ? have : undefined,
   enemy_hero_ids: s.enemy ? [s.enemy] : undefined,
 })
@@ -31,7 +33,7 @@ export async function baseStats(s: Scope): Promise<{ wins: number; matches: numb
     const row = rows.find((r) => r.item_id === last)
     return { wins: row?.wins ?? 0, matches: row?.matches ?? 0 }
   }
-  const p = filterParams(s.filters, s.assets, s.heroId)
+  const p = { ...filterParams(s.accounts ? { ...s.filters, minTier: 0, maxTier: 11 } : s.filters, s.assets, s.heroId), account_ids: s.accounts }
   if (s.enemy) {
     const rows = await get<{ hero_id: number; enemy_hero_id: number; wins: number; matches_played: number }[]>(
       '/v1/analytics/hero-counter-stats',

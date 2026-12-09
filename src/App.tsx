@@ -92,6 +92,7 @@ export default function App() {
 
   const hero = assets.heroById.get(route.heroId)
   const heroTab = route.tab === 'builds' || route.tab === 'helper' || route.tab === 'top'
+  const prosTab = route.tab === 'heroes' || route.tab === 'builds' // pages with a Pros choice besides ranks
   const tab = TABS.find((t) => t.id === route.tab)!
   const pickHero = (id: number) =>
     setRoute({ ...route, heroId: id, have: id === route.heroId ? route.have : [], enemy: id === route.enemy ? 0 : route.enemy, player: id === route.heroId ? route.player : 0 })
@@ -118,9 +119,9 @@ export default function App() {
             assets={assets}
             filters={filters}
             setRanks={(minTier, maxTier) => setFilters((f) => ({ ...f, minTier, maxTier }))}
-            source={route.tab === 'helper' ? source : route.tab === 'heroes' && source === 'pros' ? 'pros' : 'ranks'}
-            setSource={route.tab === 'helper' || route.tab === 'heroes' ? setSource : undefined}
-            people={route.tab === 'heroes' ? ['pros'] : undefined}
+            source={route.tab === 'helper' ? source : prosTab && source === 'pros' ? 'pros' : 'ranks'}
+            setSource={route.tab === 'helper' || prosTab ? setSource : undefined}
+            people={prosTab ? ['pros'] : undefined}
           />
         )}
         {heroTab && <HeroPicker assets={assets} heroId={route.heroId} onPick={pickHero} />}
@@ -154,7 +155,12 @@ export default function App() {
             setEnemies={(enemies) => setRoute({ ...route, enemies })}
           />
         ) : route.tab === 'top' ? (
-          <TopPlayers scope={{ assets, filters, heroId: hero.id, have: [], enemy: 0 }} player={route.player} setPlayer={(player) => setRoute({ ...route, player })} />
+          <TopPlayers
+            scope={{ assets, filters, heroId: hero.id, have: [], enemy: 0 }}
+            player={route.player}
+            setPlayer={(player) => setRoute({ ...route, player })}
+            openHelper={() => setRoute({ ...route, tab: 'helper' })}
+          />
         ) : (
           <BuildExplorer
             assets={assets}
@@ -164,6 +170,7 @@ export default function App() {
             setHave={(have) => setRoute({ ...route, have })}
             enemy={route.enemy}
             setEnemy={(enemy) => setRoute({ ...route, enemy })}
+            prosOnly={source === 'pros'}
           />
         )}
 

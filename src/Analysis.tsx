@@ -10,7 +10,7 @@ import { baseStats, itemStats, type Scope } from './queries'
 import { compact, pct, signedPct, toItemRows } from './stats'
 import { RankBadge } from './TopPlayers'
 
-interface PlayerHero {
+export interface PlayerHero {
   hero_id: number
   matches_played: number
   wins: number
@@ -26,7 +26,7 @@ interface PlayerHero {
   denies_per_match: number
   accuracy: number
 }
-interface PeerHero {
+export interface PeerHero {
   hero_id: number
   wins: number
   matches: number
@@ -47,7 +47,7 @@ type Versus = 'rank' | 'up' | 'top' | 'all'
 const MIN_HERO_GAMES = 3
 
 /** Per-game numbers for comparing a player with everyone else. `low` = lower is better. */
-const STATS: { key: string; label: string; low?: boolean; pct?: boolean; me: (h: PlayerHero) => number; peer: (h: PeerHero) => number }[] = [
+export const STATS: { key: string; label: string; low?: boolean; pct?: boolean; me: (h: PlayerHero) => number; peer: (h: PeerHero) => number }[] = [
   { key: 'wr', label: 'Win rate', pct: true, me: (h) => h.wins / h.matches_played, peer: (h) => h.wins / h.matches },
   { key: 'kills', label: 'Kills', me: (h) => h.kills / h.matches_played, peer: (h) => h.total_kills / h.matches },
   { key: 'deaths', label: 'Deaths', low: true, me: (h) => h.deaths / h.matches_played, peer: (h) => h.total_deaths / h.matches },

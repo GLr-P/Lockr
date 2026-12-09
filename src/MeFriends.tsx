@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { RankLadder } from './PlayerCompare'
 import { useLoad } from './BuildExplorer'
 import type { Assets, Filters } from './data'
 import { knownPlayer } from './known'
@@ -305,6 +306,8 @@ function PlayerPage(props: {
           </div>
 
           <RankTrend rows={both} assets={assets} />
+          <h3>Compared with every rank</h3>
+          <RankLadder assets={assets} filters={filters} accountId={id} />
 
           <h3>Heroes</h3>
           {!heroes.length && <p className="muted">No games in this time window.</p>}

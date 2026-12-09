@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { CompareStats, TypicalPath } from './PlayerCompare'
 import { Bar, ItemCell, MIN_SAMPLE, Seg, Th, useLoad } from './BuildExplorer'
 import type { Assets } from './data'
 import { abilityOrders, bestHeroes, leaderboardStatus, maxOrder, playerItems, playerMatchups, REGIONS, SCORE_WEIGHTS, scoreWith, topPlayers, type AbilityOrder, type Region, type TopPlayer } from './players'
@@ -14,7 +15,7 @@ const ago = (t: number) => {
   return h < 24 ? `${Math.max(1, Math.round(h))} h ago` : `${Math.round(h / 24)} days ago`
 }
 
-export function TopPlayers({ scope, player, setPlayer }: { scope: Scope; player: number; setPlayer: (id: number) => void }) {
+export function TopPlayers({ scope, player, setPlayer, openHelper }: { scope: Scope; player: number; setPlayer: (id: number) => void; openHelper: () => void }) {
   const { assets } = scope
   const [region, setRegion] = useState<Region>(() => (localStorage.getItem('lockr:region') as Region) || 'NAmerica')
   const [sort, setSort] = useState<SortKey>('score')
@@ -118,7 +119,7 @@ export function TopPlayers({ scope, player, setPlayer }: { scope: Scope; player:
         </div>
       )}
 
-      {selected && <PlayerDetail scope={plain} player={selected} region={region} />}
+      {selected && <PlayerDetail scope={plain} player={selected} region={region} openHelper={openHelper} />}
 
       {topIds.length > 0 && !selected && (
         <>
@@ -237,8 +238,9 @@ export function AbilityOrders({ assets, orders, limit = 5 }: { assets: Assets; o
   )
 }
 
-function PlayerDetail({ scope, player, region }: { scope: Scope; player: TopPlayer; region: Region }) {
+function PlayerDetail({ scope, player, region, openHelper }: { scope: Scope; player: TopPlayer; region: Region; openHelper: () => void }) {
   const { assets } = scope
+  const [cmp, setCmp] = useState(false)
   const ids = useMemo(() => [player.accountId], [player.accountId])
   const matchups = useLoad(() => playerMatchups(scope, player.accountId), [scope, player.accountId])
   const rows = useMemo(
@@ -261,6 +263,13 @@ function PlayerDetail({ scope, player, region }: { scope: Scope; player: TopPlay
       <p className="muted">
         {player.matches} games on {assets.heroById.get(scope.heroId)?.name}, {pct(player.winRate)} win rate, KDA {player.kda.toFixed(2)}.
       </p>
+      <div className="pd-actions">
+        <button className={cmp ? 'on' : ''} onClick={() => setCmp(!cmp)}>
+          {cmp ? 'Hide comparison' : 'Compare your stats to theirs'}
+        </button>
+      </div>
+      {cmp && <CompareStats assets={assets} filters={scope.filters} heroId={scope.heroId} them={player.accountId} themName={player.name} />}
+      <TypicalPath scope={scope} accountId={player.accountId} name={player.name} games={player.matches} openHelper={openHelper} />
       <BestHeroes scope={scope} accountId={player.accountId} region={region} />
       <GroupBuild scope={scope} ids={ids} games={player.matches} />
       <h3>Against each enemy hero</h3>
