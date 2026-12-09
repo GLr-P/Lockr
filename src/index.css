@@ -2495,3 +2495,99 @@ span.itemicon {
   font-weight: 600;
   cursor: pointer;
 }
+
+/* hero tier list */
+.tierrow {
+  display: flex;
+  gap: 10px;
+  margin: 10px 0;
+}
+.tiername {
+  flex: 0 0 74px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 4px;
+  border-radius: 12px;
+  color: #111;
+  text-align: center;
+}
+.tiername b {
+  font-size: 30px;
+  line-height: 1;
+}
+.tiername small {
+  font-size: 10px;
+  line-height: 1.2;
+  margin-top: 4px;
+}
+.tier-S {
+  background: var(--accent);
+}
+.tier-A {
+  background: var(--good);
+}
+.tier-B {
+  background: #b9b0a2;
+}
+.tier-C {
+  background: #c98a5a;
+}
+.tier-D {
+  background: var(--bad);
+}
+.tierheroes {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 8px;
+}
+.tierhero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 4px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+}
+.tierhero:hover {
+  border-color: var(--accent);
+}
+.tierhero img {
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+}
+.tiername2 {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.tierhero small {
+  font-size: 11px;
+}
+
+/* since the patch */
+.moverscols {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+.moverscols .panel p {
+  margin: 2px 0 6px;
+}
+.scorehelp {
+  margin: 6px 0;
+}
+.scorehelp summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.scorehelp p {
+  max-width: 860px;
+  line-height: 1.5;
+}

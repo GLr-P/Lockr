@@ -33,6 +33,7 @@ import { AllItems } from './helper/AllItems'
 import { AbilityGrid, BuildSheet, ItemsByStage, loadSheet, PHASE_PART, placeItem, sheetItems, sheetKey, suggestedSheet, type Sheet } from './helper/BuildSheet'
 import { autoBuild, fitClock } from './helper/sheet'
 import { clearShared, sharedFor } from './helper/shareBuild'
+import { Movers } from './helper/Movers'
 import { AbilityIcons, Card, ItemIcon, ItemInfoBox, ItemRowBtn, rate, ScoreBadge, topAbilityOrders, WEIGHTS, type Rated, type RatedSet } from './helper/shared'
 import { Spikes } from './helper/Spikes'
 import { knownPlayer, loadScene } from './known'
@@ -48,6 +49,7 @@ export const SOURCE_LABEL: Record<Source, string> = { ranks: 'players in the cho
 const SECTIONS = [
   ['build', 'Build'],
   ['suggested', 'By phase'],
+  ['changes', 'Since patch'],
   ['counters', 'Counters'],
   ['spikes', 'Power spikes'],
   ['items', 'All items'],
@@ -236,6 +238,10 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
         ) : (
           <p className="muted small">Loading…</p>
         )}
+      </Section>
+
+      <Section id="changes" title="Since the patch" sub="What got better or worse on this hero after its last change, and what players switched to.">
+        <Movers assets={assets} filters={ctx.filters} heroId={ctx.heroId} onOpen={onOpen} />
       </Section>
 
       <Section id="counters" title="Counter items" sub="Items that do better than usual against the enemy heroes you pick above.">

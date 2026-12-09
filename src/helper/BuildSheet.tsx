@@ -229,6 +229,17 @@ export function BuildSheet(props: {
           <span className="muted small">Suggested from this data. Change anything: it's saved for this hero.</span>
         )}
       </div>
+      <details className="scorehelp">
+        <summary className="small">
+          What do the coloured numbers mean? <ScoreBadge points={90} /> <ScoreBadge points={65} /> <ScoreBadge points={50} /> <ScoreBadge points={30} /> <ScoreBadge points={10} />
+        </summary>
+        <p className="small">
+          That's the item's <b>Score</b> (0–100): every statistic weighed together. It compares the item's win rate with other items bought at the same time and
+          with the hero's average, how proven that win rate is (lots of games, not luck), how many players buy it, how often pros and Ascendant+ players buy it
+          and win, the fair rating (win chance added in the same game state) and, if you pick enemies, how it does against them. 50 is an average item here; gold
+          (75+) is among the very best, red (under 25) among the worst. Click an item to see its breakdown; change the weights under Best items by phase.
+        </p>
+      </details>
       <p className="muted small">
         Main items are bought in order and count for souls, investment and spikes. Options are items to mix in or swap in. + adds any item; ⇄ on a card moves it to
         another section or between main and options; click a section's name to rename it.

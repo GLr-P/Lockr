@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { BuildExplorer, Seg } from './BuildExplorer'
 import { Sidebar, TABS, type Tab } from './Sidebar'
 import { DataPicker } from './DataPicker'
+import { Heroes } from './Heroes'
 import type { Source } from './helperData'
 import { Upload } from './Upload'
 import { Patches } from './Patches'
@@ -30,7 +31,7 @@ function readRoute(): Route {
     have: (q.get('have') ?? '').split(',').map(Number).filter(Boolean),
     enemy: Number(q.get('vs')) || 0,
     // no tab: old shared item links (have/vs) open the item stats, everything else the build helper
-    tab: (['builds', 'helper', 'top', 'me', 'analysis', 'upload', 'patches'] as const).find((t) => t === q.get('tab')) ?? (q.get('have') || q.get('vs') ? 'builds' : 'helper'),
+    tab: (['builds', 'helper', 'heroes', 'top', 'me', 'analysis', 'upload', 'patches'] as const).find((t) => t === q.get('tab')) ?? (q.get('have') || q.get('vs') ? 'builds' : 'helper'),
     enemies: (q.get('en') ?? '').split(',').map(Number).filter(Boolean).slice(0, MAX_ENEMIES),
     analysed: Number(q.get('a')) || 0,
     friend: Number(q.get('f')) || 0,
@@ -122,6 +123,8 @@ export default function App() {
           <Upload />
         ) : route.tab === 'patches' ? (
           <Patches assets={assets} heroId={route.heroId} openHero={(id) => setRoute({ ...route, tab: 'helper', heroId: id })} />
+        ) : route.tab === 'heroes' ? (
+          <Heroes assets={assets} filters={filters} openHero={(id) => setRoute({ ...route, tab: 'helper', heroId: id })} />
         ) : route.tab === 'analysis' ? (
           <Analysis assets={assets} filters={filters} player={route.analysed} setPlayer={(analysed) => setRoute({ ...route, analysed })} />
         ) : route.tab === 'me' ? (

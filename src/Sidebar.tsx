@@ -1,7 +1,7 @@
 // Left navigation: logo, the tabs with icons, and a small footer.
 import type { Hero } from './data'
 
-export type Tab = 'helper' | 'builds' | 'top' | 'me' | 'analysis' | 'upload' | 'patches'
+export type Tab = 'helper' | 'heroes' | 'builds' | 'top' | 'me' | 'analysis' | 'upload' | 'patches'
 
 const icon = (d: string) => (
   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -15,6 +15,13 @@ export const TABS: { id: Tab; label: string; blurb: string; icon: React.ReactNod
     label: 'Build helper',
     blurb: 'What to buy, in what order, from everyone, high ranks or pros, plus the in-game builds that win.',
     icon: icon('M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z'),
+    group: 'Builds',
+  },
+  {
+    id: 'heroes',
+    label: 'Hero tier list',
+    blurb: 'Every hero ranked by Score this patch, from S to D. Click one for its build.',
+    icon: icon('M3 6h18M3 12h12M3 18h6'),
     group: 'Builds',
   },
   {
