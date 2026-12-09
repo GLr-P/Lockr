@@ -1,7 +1,7 @@
 // Hero tier list: every hero ranked almost entirely by win rate (pulled toward 50% when there are few games, plus how
 // proven it is), with a little weight for how pros play them and, for everyone, how Ascendant+ players do. Popularity
 // doesn't count. Flairs mark what each hero stands out at (pro pick, early, late, team fight, roaming, support, damage,
-// farming, frontline, objectives). Click a hero to open its build helper.
+// farming, frontline, objectives); the top hero of each is marked BEST. Lane and late come from lane-matchup-stats. Click a hero to open its build helper.
 import { useMemo, useState } from 'react'
 import { get } from './api'
 import { Seg, useLoad } from './BuildExplorer'
@@ -38,8 +38,15 @@ const TIERS = [
   { name: 'D', min: 0, hint: 'struggling this patch' },
 ]
 const SHRINK = 2000 // games: heroes with few games are pulled toward 50%
-const SHORT = 25 * 60 // games shorter than this: "early" win rate
-const LONG = 35 * 60 // longer than this: "late" win rate
+const LANE_END = 12 * 60 // lane soul lead is read at this time
+
+interface LaneRow {
+  hero_ids: number[]
+  wins: number
+  matches_played: number
+  net_worth_diff: number // the duo's average soul lead over the duo they laned against, at sample_time_s
+  sample_matches: number
+}
 
 // hero Score: win rate first; pros and high ranks a little; popularity not at all
 const HERO_W: ScoreWeights = { ...(Object.fromEntries(SCORE_PARTS.map((p) => [p.key, 0])) as ScoreWeights), delta: 50, sure: 30, pros: 12, high: 8 }
@@ -48,16 +55,23 @@ async function heroStats(assets: Assets, filters: Filters, ranks: Ranks) {
   const tiers = { all: [0, 11], high: [10, 11], top: [11, 11] }[ranks]
   const p = filterParams({ ...filters, minTier: tiers[0], maxTier: tiers[1] }, assets)
   const everyone = filterParams({ ...filters, minTier: 0, maxTier: 11 }, assets)
-  const [rows, pros, high, short, long] = await Promise.all([
+  const [rows, pros, high, lanes] = await Promise.all([
     get<HeroRow[]>('/v1/analytics/hero-stats', p),
     proAccountIds()
       .then((ids) => get<HeroRow[]>('/v1/analytics/hero-stats', { ...everyone, account_ids: ids }))
       .catch(() => [] as HeroRow[]),
     get<HeroRow[]>('/v1/analytics/hero-stats', filterParams({ ...filters, minTier: 10, maxTier: 11 }, assets)).catch(() => [] as HeroRow[]),
-    get<HeroRow[]>('/v1/analytics/hero-stats', { ...p, max_duration_s: SHORT }).catch(() => [] as HeroRow[]),
-    get<HeroRow[]>('/v1/analytics/hero-stats', { ...p, min_duration_s: LONG }).catch(() => [] as HeroRow[]),
+    // every lane duo's soul lead at 12 min and its win rate (2v2 lanes only)
+    get<LaneRow[]>('/v1/analytics/lane-matchup-stats', {
+      group_by: 'hero_ids',
+      sample_time_s: LANE_END,
+      min_unix_timestamp: p.min_unix_timestamp,
+      match_mode: p.match_mode,
+      min_average_badge: p.min_average_badge,
+      max_average_badge: p.max_average_badge,
+    }).catch(() => [] as LaneRow[]),
   ])
-  return { rows, pros, high, short, long }
+  return { rows, pros, high, lanes }
 }
 
 interface Flair {
@@ -67,8 +81,8 @@ interface Flair {
 }
 const FLAIRS: Flair[] = [
   { key: 'pro', label: 'Pro pick', hint: 'among the heroes pros pick most' },
-  { key: 'early', label: 'Early game', hint: 'wins more in short games (under 25 min) than long ones' },
-  { key: 'late', label: 'Late game', hint: 'wins more in long games (over 35 min) than short ones' },
+  { key: 'early', label: 'Wins lane', hint: 'biggest soul lead over the enemy lane at 12 minutes' },
+  { key: 'late', label: 'Late game', hint: 'wins more games than its lane result would predict: wins late, even from a lost lane' },
   { key: 'fight', label: 'Team fight', hint: 'lots of assists and damage per game' },
   { key: 'roam', label: 'Roamer', hint: 'many kills and assists for few last hits: ganks other lanes' },
   { key: 'support', label: 'Support', hint: 'many assists on few souls' },
@@ -87,7 +101,7 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
 
   const list = useMemo(() => {
     if (!data.data) return []
-    const { rows, pros, high, short, long } = data.data
+    const { rows, pros, high, lanes } = data.data
     const live = rows.filter((r) => assets.heroById.has(r.hero_id) && r.matches > 0)
     const games = live.reduce((a, r) => a + r.matches, 0) / 12 || 1
     const share = (src: HeroRow[]) => {
@@ -115,9 +129,27 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
 
     // per-game numbers and flairs
     const per = (r: HeroRow, k: keyof HeroRow) => ((r[k] as number | undefined) ?? 0) / r.matches
-    const wrOf = (src: HeroRow[]) => new Map(src.filter((r) => r.matches >= 50).map((r) => [r.hero_id, { wr: (r.wins + 0.5 * 50) / (r.matches + 50), m: r.matches }]))
-    const sh = wrOf(short)
-    const lo = wrOf(long)
+    // lane: each hero's average soul lead at 12 min over every duo it laned in, and those lanes' win rate
+    const laneAcc = new Map<number, { lead: number; n: number; w: number; m: number }>()
+    for (const l of lanes)
+      for (const id of l.hero_ids) {
+        const x = laneAcc.get(id) ?? { lead: 0, n: 0, w: 0, m: 0 }
+        x.lead += l.net_worth_diff * l.sample_matches
+        x.n += l.sample_matches
+        x.w += l.wins
+        x.m += l.matches_played
+        laneAcc.set(id, x)
+      }
+    const lane = new Map([...laneAcc].filter(([, x]) => x.n >= 200).map(([id, x]) => [id, { lead: x.lead / x.n, wr: x.w / x.m, n: x.n }]))
+    // late: win rate above what the lane lead predicts (straight-line fit of win rate on lane lead across heroes)
+    const pts = [...lane.values()]
+    const mx = pts.reduce((a, x) => a + x.lead, 0) / (pts.length || 1)
+    const my = pts.reduce((a, x) => a + x.wr, 0) / (pts.length || 1)
+    const slope = pts.reduce((a, x) => a + (x.lead - mx) * (x.wr - my), 0) / (pts.reduce((a, x) => a + (x.lead - mx) ** 2, 0) || 1)
+    const lateEdge = (id: number) => {
+      const x = lane.get(id)
+      return x ? x.wr - (my + slope * (x.lead - mx)) : null
+    }
     const z = (vals: Map<number, number>) => {
       const v = [...vals.values()]
       const mean = v.reduce((a, b) => a + b, 0) / (v.length || 1)
@@ -134,8 +166,8 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
     const boss = m('total_boss_damage')
     const measures: Record<string, (id: number) => number | null> = {
       pro: (id) => (pro.get(id) && pro.get(id)!.m >= 30 ? pro.get(id)!.pick : null),
-      early: (id) => (sh.has(id) && lo.has(id) ? sh.get(id)!.wr - lo.get(id)!.wr : null),
-      late: (id) => (sh.has(id) && lo.has(id) ? lo.get(id)!.wr - sh.get(id)!.wr : null),
+      early: (id) => lane.get(id)?.lead ?? null,
+      late: lateEdge,
       fight: (id) => assists(id) + dmg(id),
       roam: (id) => kills(id) + assists(id) - 1.5 * lastHits(id),
       support: (id) => assists(id) - 1.5 * souls(id),
@@ -145,12 +177,14 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
       objective: (id) => boss(id),
     }
     const flairs = new Map<number, string[]>()
+    const best = new Map<string, number>() // flair → the hero that's best at it
     for (const f of FLAIRS) {
       const ranked = live
         .map((r) => ({ id: r.hero_id, v: measures[f.key](r.hero_id) }))
         .filter((x): x is { id: number; v: number } => x.v != null)
         .sort((a, b) => b.v - a.v)
         .slice(0, PER_FLAIR)
+      if (ranked[0]) best.set(f.key, ranked[0].id)
       for (const x of ranked) flairs.set(x.id, [...(flairs.get(x.id) ?? []), f.key])
     }
 
@@ -161,8 +195,9 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
         pick: r.matches / games,
         matches: r.matches,
         pro: pro.get(r.hero_id),
-        short: sh.get(r.hero_id),
-        long: lo.get(r.hero_id),
+        lane: lane.get(r.hero_id),
+        late: lateEdge(r.hero_id),
+        bestAt: FLAIRS.filter((f) => best.get(f.key) === r.hero_id).map((f) => f.key),
         kda: `${per(r, 'total_kills').toFixed(1)} / ${per(r, 'total_deaths').toFixed(1)} / ${per(r, 'total_assists').toFixed(1)}`,
         souls: per(r, 'total_net_worth'),
         dmg: per(r, 'total_player_damage'),
@@ -216,7 +251,7 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
                 const tip = [
                   `${x.hero.name}: Score ${x.s.points}/100`,
                   `${pct(x.wr)} win in ${x.matches.toLocaleString()} games`,
-                  x.short && x.long ? `${pct(x.short.wr)} in short games, ${pct(x.long.wr)} in long games` : '',
+                  x.lane ? `lane: ${x.lane.lead >= 0 ? '+' : ''}${Math.round(x.lane.lead)} souls vs the enemy lane at 12 min; wins ${x.late != null ? `${x.late >= 0 ? '+' : ''}${(x.late * 100).toFixed(1)}% more than that lane predicts` : ''}` : '',
                   x.pro ? `pros: ${pct(x.pro.wr)} win, picked in ${pct(x.pro.pick, 0)} of their games` : '',
                   `per game: K/D/A ${x.kda}, ${compact(x.souls)} souls, ${compact(x.dmg)} hero damage`,
                   `picked in ${pct(x.pick, 0)} of games (not counted)`,
@@ -234,8 +269,8 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
                     {x.flairs.length > 0 && (
                       <span className="flairs">
                         {x.flairs.map((k) => (
-                          <span key={k} className={`flair small flair-${k}`} title={flairOf(k).hint}>
-                            {flairOf(k).label}
+                          <span key={k} className={`flair small flair-${k}${x.bestAt.includes(k) ? ' best' : ''}`} title={(x.bestAt.includes(k) ? 'The best hero at this: ' : '') + flairOf(k).hint}>
+                            {x.bestAt.includes(k) ? `BEST ${flairOf(k).label}` : flairOf(k).label}
                           </span>
                         ))}
                       </span>

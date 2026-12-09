@@ -2747,3 +2747,4 @@ span.itemicon {
 .flair-farm { background: #33301a; border-color: #6a6330; color: #e0d27a; }
 .flair-tank { background: #2a2a2a; border-color: #555; color: #cfcfcf; }
 .flair-objective { background: #2e1a30; border-color: #643a68; color: #e09ae6; }
+.flair.small.best { font-weight: 800; letter-spacing: 0.02em; box-shadow: 0 0 0 1px currentColor inset; }
