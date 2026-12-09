@@ -200,22 +200,24 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
     // proof for each flair's top hero: the raw number next to the average hero
     const avg = (k: keyof HeroRow) => live.reduce((a, r) => a + per(r, k), 0) / (live.length || 1)
     const rowOf = (id: number) => live.find((r) => r.hero_id === id)!
-    const vs = (k: keyof HeroRow, unit: string) => (id: number) => ({ big: `${compact(per(rowOf(id), k))}`, unit, cmp: `average hero ${compact(avg(k))}` })
+    // "45% more than a typical hero (34k)"
+    const more = (v: number, base: number, what: string) => `${Math.round((v / base - 1) * 100)}% more than a typical hero (${what})`
+    const vs = (k: keyof HeroRow, unit: string) => (id: number) => ({ big: `${compact(per(rowOf(id), k))}`, unit, cmp: more(per(rowOf(id), k), avg(k), compact(avg(k))) })
     const proofOf: Record<string, (id: number) => { big: string; unit: string; cmp: string }> = {
-      pro: (id) => ({ big: pct(pro.get(id)!.pick, 0), unit: 'of pro games', cmp: `${pct(pro.get(id)!.wr)} win for pros · average hero ${pct([...pro.values()].reduce((a, x) => a + x.pick, 0) / (pro.size || 1), 0)}` }),
-      early: (id) => ({ big: `+${Math.round(lane.get(id)!.lead)}`, unit: 'souls ahead of the enemy lane at 12 min', cmp: `${compact(lane.get(id)!.n)} lanes · average hero 0` }),
+      pro: (id) => ({ big: pct(pro.get(id)!.pick, 0), unit: 'of pro games', cmp: `pros win ${pct(pro.get(id)!.wr)} on it · a typical hero is in ${pct([...pro.values()].reduce((a, x) => a + x.pick, 0) / (pro.size || 1), 0)} of pro games` }),
+      early: (id) => ({ big: `+${Math.round(lane.get(id)!.lead)}`, unit: 'souls ahead of the enemy lane at 12 min', cmp: `from ${compact(lane.get(id)!.n)} lanes · a typical hero comes out of lane even` }),
       late: (id) => ({
         big: `+${(lateEdge(id)! * 100).toFixed(1)}%`,
         unit: 'more wins than its lane predicts',
         cmp: `lane ${lane.get(id)!.lead >= 0 ? '+' : ''}${Math.round(lane.get(id)!.lead)} souls at 12 min, still wins ${pct(lane.get(id)!.wr)}`,
       }),
-      fight: (id) => ({ big: compact(per(rowOf(id), 'total_player_damage')), unit: `hero damage and ${per(rowOf(id), 'total_assists').toFixed(1)} assists a game`, cmp: `average hero ${compact(avg('total_player_damage'))} and ${avg('total_assists').toFixed(1)}` }),
+      fight: (id) => ({ big: compact(per(rowOf(id), 'total_player_damage')), unit: `hero damage and ${per(rowOf(id), 'total_assists').toFixed(1)} assists a game`, cmp: more(per(rowOf(id), 'total_player_damage'), avg('total_player_damage'), `${compact(avg('total_player_damage'))} damage, ${avg('total_assists').toFixed(1)} assists`) }),
       roam: (id) => ({
         big: (per(rowOf(id), 'total_kills') + per(rowOf(id), 'total_assists')).toFixed(1),
         unit: `kills + assists on ${Math.round(per(rowOf(id), 'total_last_hits'))} last hits a game`,
-        cmp: `average hero ${(avg('total_kills') + avg('total_assists')).toFixed(1)} on ${Math.round(avg('total_last_hits'))}`,
+        cmp: `a typical hero gets ${(avg('total_kills') + avg('total_assists')).toFixed(1)} on ${Math.round(avg('total_last_hits'))} last hits`,
       }),
-      support: (id) => ({ big: per(rowOf(id), 'total_assists').toFixed(1), unit: `assists on ${compact(per(rowOf(id), 'total_net_worth'))} souls a game`, cmp: `average hero ${avg('total_assists').toFixed(1)} on ${compact(avg('total_net_worth'))}` }),
+      support: (id) => ({ big: per(rowOf(id), 'total_assists').toFixed(1), unit: `assists on ${compact(per(rowOf(id), 'total_net_worth'))} souls a game`, cmp: `a typical hero gets ${avg('total_assists').toFixed(1)} assists on ${compact(avg('total_net_worth'))} souls` }),
       damage: vs('total_player_damage', 'hero damage a game'),
       farm: vs('total_net_worth', 'souls a game'),
       tank: vs('total_player_damage_taken', 'damage taken a game'),
