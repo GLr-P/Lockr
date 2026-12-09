@@ -72,6 +72,12 @@ export default function App() {
     loadAssets().then(setAssets, (e: Error) => setError(e.message))
   }, [])
   useEffect(() => writeRoute(route), [route])
+  // tab title: the hero and page, so several open tabs are easy to tell apart
+  useEffect(() => {
+    const h = assets?.heroById.get(route.heroId)
+    const page = TABS.find((t) => t.id === route.tab)?.label ?? ''
+    document.title = h && (route.tab === 'helper' || route.tab === 'builds' || route.tab === 'top') ? `${h.name} · ${page} · Lockr` : `${page} · Lockr`
+  }, [assets, route.heroId, route.tab])
   useEffect(() => {
     const onHash = () => setRoute(readRoute())
     addEventListener('hashchange', onHash)
@@ -132,6 +138,12 @@ export default function App() {
         ) : !hero ? (
           <div className="empty">
             <p>Pick a hero above to start.</p>
+            <p className="muted small">
+              Not sure who to play?{' '}
+              <button className="link" onClick={() => setRoute({ ...route, tab: 'heroes' })}>
+                See the hero tier list
+              </button>
+            </p>
           </div>
         ) : route.tab === 'helper' ? (
           <BuildHelper

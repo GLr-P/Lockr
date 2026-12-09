@@ -2591,3 +2591,25 @@ span.itemicon {
   max-width: 860px;
   line-height: 1.5;
 }
+@media (max-width: 640px) {
+  .tierrow {
+    flex-direction: column;
+    gap: 6px;
+  }
+  .tiername {
+    flex: none;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 4px 12px;
+  }
+  .tiername b {
+    font-size: 20px;
+  }
+  .tiername small {
+    margin-top: 0;
+  }
+  .tierheroes {
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  }
+}
