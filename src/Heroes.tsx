@@ -34,14 +34,13 @@ interface LaneRow {
 // hero Score: win rate first; pros and high ranks a little; popularity not at all
 const HERO_W: ScoreWeights = { ...(Object.fromEntries(SCORE_PARTS.map((p) => [p.key, 0])) as ScoreWeights), delta: 50, sure: 30, pros: 12, high: 8 }
 
-async function heroStats(assets: Assets, filters: Filters) {
+async function heroStats(assets: Assets, filters: Filters, prosOnly: boolean) {
   const p = filterParams(filters, assets)
   const everyone = filterParams({ ...filters, minTier: 0, maxTier: 11 }, assets)
-  const [rows, pros, high, lanes] = await Promise.all([
-    get<HeroRow[]>('/v1/analytics/hero-stats', p),
-    proAccountIds()
-      .then((ids) => get<HeroRow[]>('/v1/analytics/hero-stats', { ...everyone, account_ids: ids }))
-      .catch(() => [] as HeroRow[]),
+  const ids = await proAccountIds().catch(() => [] as number[])
+  const [ranked, pros, high, lanes] = await Promise.all([
+    prosOnly ? Promise.resolve([] as HeroRow[]) : get<HeroRow[]>('/v1/analytics/hero-stats', p),
+    ids.length ? get<HeroRow[]>('/v1/analytics/hero-stats', { ...everyone, account_ids: ids }).catch(() => [] as HeroRow[]) : Promise.resolve([] as HeroRow[]),
     get<HeroRow[]>('/v1/analytics/hero-stats', filterParams({ ...filters, minTier: 10, maxTier: 11 }, assets)).catch(() => [] as HeroRow[]),
     // every lane duo's soul lead at 12 min and its win rate (2v2 lanes only)
     get<LaneRow[]>('/v1/analytics/lane-matchup-stats', {
@@ -53,7 +52,8 @@ async function heroStats(assets: Assets, filters: Filters) {
       max_average_badge: p.max_average_badge,
     }).catch(() => [] as LaneRow[]),
   ])
-  return { rows, pros, high, lanes }
+  // pros only: the pros' own games are the main numbers (any rank)
+  return { rows: prosOnly ? pros : ranked, pros, high, lanes, ids }
 }
 
 interface Proof {
@@ -84,13 +84,17 @@ const FLAIRS: Flair[] = [
 ]
 const PER_FLAIR = 4 // heroes that get each flair
 
-export function Heroes({ assets, filters, openHero }: { assets: Assets; filters: Filters; openHero: (id: number) => void }) {
-  // Ascendant+ counts as its own reference only when the chosen ranks reach below it
-  const highRef = filters.minTier < 10
+export function Heroes({ assets, filters, prosOnly, openHero }: { assets: Assets; filters: Filters; prosOnly: boolean; openHero: (id: number) => void }) {
+  // Ascendant+ counts as its own reference only when the chosen ranks reach below it; pros only when the list isn't pros already
+  const highRef = !prosOnly && filters.minTier < 10
+  const proRef = !prosOnly
   const [only, setOnly] = useState<string | null>(null)
   const [openId, setOpenId] = useState<number | null>(null)
-  const panelParams = useMemo(() => filterParams(filters, assets) as Params, [filters, assets])
-  const data = useLoad(() => heroStats(assets, filters), [assets, JSON.stringify(filters)])
+  const data = useLoad(() => heroStats(assets, filters, prosOnly), [assets, JSON.stringify(filters), prosOnly])
+  const panelParams = useMemo(
+    () => (prosOnly ? { ...filterParams({ ...filters, minTier: 0, maxTier: 11 }, assets), account_ids: data.data?.ids ?? [] } : filterParams(filters, assets)) as Params,
+    [filters, assets, prosOnly, data.data],
+  )
 
   const { list, proof, total } = useMemo(() => {
     if (!data.data) return { list: [], proof: [] as Proof[], total: 0 }
@@ -112,9 +116,9 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
     const scores = scoreItems(
       live.map((r) => ({
         id: r.hero_id,
-        delta: (r.wins / r.matches - 0.5) * (r.matches / (r.matches + SHRINK)),
+        delta: (r.wins / r.matches - 0.5) * (r.matches / (r.matches + (prosOnly ? 150 : SHRINK))),
         sure: wilson(r.wins, r.matches)[0] - 0.5,
-        pros: ref(pro, r.hero_id, 0.15),
+        pros: proRef ? ref(pro, r.hero_id, 0.15) : null,
         high: highRef ? ref(hi, r.hero_id, 0) : null,
       })),
       HERO_W,
@@ -208,7 +212,7 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
       objective: vs('total_boss_damage', 'objective damage a game'),
     }
     const proof: Proof[] = FLAIRS.filter((fl) => best.has(fl.key)).map((fl) => ({ key: fl.key, hero: assets.heroById.get(best.get(fl.key)!)!, ...proofOf[fl.key](best.get(fl.key)!) }))
-    const total = live.reduce((a, r) => a + r.matches, 0) / 12
+    const total = live.reduce((a, r) => a + r.matches, 0) / (prosOnly ? 1 : 12) // pros: games played by pros (few share a match)
 
     const list = live
       .map((r) => ({
@@ -233,14 +237,14 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
       .sort((a, b) => b.s.rating - a.s.rating)
     list.forEach((x, i) => ((x.rank = i + 1), (x.tier = TIERS.find((t) => x.s.points >= t.min)?.name ?? 'D')))
     return { list, proof, total }
-  }, [data.data, assets, highRef])
+  }, [data.data, assets, highRef, proRef, prosOnly])
 
   const now = Date.now() / 1000
   const shown = only ? list.filter((x) => x.flairs.includes(only)) : list
   const flairOf = (k: string) => FLAIRS.find((f) => f.key === k)!
   return (
     <section className="tierlist">
-      {list.length > 0 && <Why list={list} proof={proof} total={total} highRef={highRef} openHero={openHero} />}
+      {list.length > 0 && <Why list={list} proof={proof} total={total} highRef={highRef} proRef={proRef} openHero={openHero} />}
       {list.length > 0 && (
         <button className="tierhint" onClick={() => setOpenId(list[0].hero.id)}>
           <b>Tip: click any hero</b> to see all its stats: lane lead, damage, souls, accuracy, how it ranks on each, who it beats, who it struggles against and its best
@@ -317,6 +321,7 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
           list={list}
           lanes={data.data?.lanes ?? []}
           params={panelParams}
+          pairMin={prosOnly ? 25 : 300}
           flairLabel={(k) => FLAIRS.find((f) => f.key === k)!.label}
           onClose={() => setOpenId(null)}
           openBuild={openHero}
@@ -327,13 +332,13 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
 }
 
 /** The proof panel: how the list is ranked (weights and sample), why the top hero is on top, and the numbers behind each top tag. */
-function Why({ list, proof, total, highRef, openHero }: { list: { hero: { id: number; name: string; icon: string }; wr: number; matches: number; s: { points: number } }[]; proof: Proof[]; total: number; highRef: boolean; openHero: (id: number) => void }) {
+function Why({ list, proof, total, highRef, proRef, openHero }: { list: { hero: { id: number; name: string; icon: string }; wr: number; matches: number; s: { points: number } }[]; proof: Proof[]; total: number; highRef: boolean; proRef: boolean; openHero: (id: number) => void }) {
   const top = list[0]
   const last = list[list.length - 1]
   const [lo, hi] = wilson(Math.round(top.wr * top.matches), top.matches)
   const parts = [
     { label: 'Win rate', w: HERO_W.delta + HERO_W.sure, cls: 'wr', hint: 'each hero\'s win rate, pulled toward 50% with few games, plus how sure it is' },
-    { label: 'Pros', w: HERO_W.pros, cls: 'pro', hint: 'how pros do on the hero, and a little how often they pick it' },
+    { label: 'Pros', w: proRef ? HERO_W.pros : 0, cls: 'pro', hint: 'how pros do on the hero, and a little how often they pick it' },
     { label: 'Ascendant+', w: highRef ? HERO_W.high : 0, cls: 'high', hint: 'how Ascendant and Eternus players do on the hero' },
   ]
   const sum = parts.reduce((a, p) => a + p.w, 0)
@@ -353,7 +358,7 @@ function Why({ list, proof, total, highRef, openHero }: { list: { hero: { id: nu
               ))}
           </div>
           <small className="muted">
-            Popularity counts 0%. From <b>{compact(total)}</b> games in the chosen ranks and time window. Click a hero for all its numbers.
+            Popularity counts 0%. From <b>{compact(total)}</b> {proRef ? 'games in the chosen ranks and time window' : 'games played by known pros in the chosen time window, any rank'}. Click a hero for all its numbers.
           </small>
         </div>
         <button className="whytop" onClick={() => openHero(top.hero.id)}>

@@ -24,8 +24,9 @@ export function DataPicker(props: {
   setRanks: (min: number, max: number) => void
   source?: Source
   setSource?: (s: Source) => void
+  people?: Source[] // which people choices this page supports (default all)
 }) {
-  const { assets, filters, setRanks, source = 'ranks', setSource } = props
+  const { assets, filters, setRanks, source = 'ranks', setSource, people } = props
   const preset = PRESETS.find((p) => p.min === filters.minTier && p.max === filters.maxTier)
   const [custom, setCustom] = useState(!preset)
   const byRank = source === 'ranks'
@@ -65,7 +66,7 @@ export function DataPicker(props: {
           <small>{customOn ? `${assets.ranks.find((r) => r.tier === filters.minTier)?.name} – ${assets.ranks.find((r) => r.tier === filters.maxTier)?.name}` : 'choose a range'}</small>
         </button>
         {setSource &&
-          PEOPLE.map((p) => (
+          PEOPLE.filter((p) => !people || people.includes(p.id)).map((p) => (
             <button key={p.id} className={source === p.id ? 'dpchip people on' : 'dpchip people'} onClick={() => setSource(p.id)}>
               <b>{p.label}</b>
               <small>{p.sub}</small>

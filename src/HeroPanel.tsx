@@ -90,7 +90,7 @@ const STATS: { key: string; label: string; get: (r: StatRow) => number | null; s
   },
 ]
 
-export function HeroPanel({ assets, x, list, lanes, params, flairLabel, onClose, openBuild }: { assets: Assets; x: PanelHero; list: PanelHero[]; lanes: LaneDuo[]; params: Params; flairLabel: (k: string) => string; onClose: () => void; openBuild: (id: number) => void }) {
+export function HeroPanel({ assets, x, list, lanes, params, pairMin = 300, flairLabel, onClose, openBuild }: { assets: Assets; x: PanelHero; pairMin?: number; list: PanelHero[]; lanes: LaneDuo[]; params: Params; flairLabel: (k: string) => string; onClose: () => void; openBuild: (id: number) => void }) {
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     addEventListener('keydown', esc)
@@ -99,8 +99,8 @@ export function HeroPanel({ assets, x, list, lanes, params, flairLabel, onClose,
   const pairs = useLoad(
     () =>
       Promise.all([
-        get<Counter[]>('/v1/analytics/hero-counter-stats', { ...params, same_lane_filter: false }).catch(() => [] as Counter[]),
-        get<Synergy[]>('/v1/analytics/hero-synergy-stats', params).catch(() => [] as Synergy[]),
+        chunked<Counter>('/v1/analytics/hero-counter-stats', { ...params, same_lane_filter: false }, (c) => `${c.hero_id}-${c.enemy_hero_id}`),
+        chunked<Synergy>('/v1/analytics/hero-synergy-stats', params, (c) => `${c.hero_id1}-${c.hero_id2}`),
       ]),
     [JSON.stringify(params)],
   )
@@ -121,9 +121,9 @@ export function HeroPanel({ assets, x, list, lanes, params, flairLabel, onClose,
 
   // matchups and teammates (shrunk toward 50% so small samples don't top the list)
   const shrink = (w: number, m: number) => (w + 0.5 * 100) / (m + 100)
-  const vs = (pairs.data?.[0] ?? []).filter((c) => c.hero_id === id && c.matches_played >= 300 && assets.heroById.has(c.enemy_hero_id)).map((c) => ({ h: c.enemy_hero_id, wr: c.wins / c.matches_played, s: shrink(c.wins, c.matches_played), m: c.matches_played }))
+  const vs = (pairs.data?.[0] ?? []).filter((c) => c.hero_id === id && c.matches_played >= pairMin && assets.heroById.has(c.enemy_hero_id)).map((c) => ({ h: c.enemy_hero_id, wr: c.wins / c.matches_played, s: shrink(c.wins, c.matches_played), m: c.matches_played }))
   const mates = (pairs.data?.[1] ?? [])
-    .filter((c) => (c.hero_id1 === id || c.hero_id2 === id) && c.matches_played >= 300)
+    .filter((c) => (c.hero_id1 === id || c.hero_id2 === id) && c.matches_played >= pairMin)
     .map((c) => ({ h: c.hero_id1 === id ? c.hero_id2 : c.hero_id1, wr: c.wins / c.matches_played, s: shrink(c.wins, c.matches_played), m: c.matches_played }))
     .filter((c) => assets.heroById.has(c.h))
   const top = <T extends { s: number }>(a: T[], best: boolean) => [...a].sort((p, q) => (best ? q.s - p.s : p.s - q.s)).slice(0, 5)
@@ -140,7 +140,7 @@ export function HeroPanel({ assets, x, list, lanes, params, flairLabel, onClose,
         <div key={r.h} className="hp-li" title={`${compact(r.m)} games`}>
           <img src={icon(r.h)} alt="" />
           <span>{name(r.h)}</span>
-          <b className={r.wr > 0.5 ? 'good' : 'bad'}>{pct(r.wr)}</b>
+          <b className={r.wr >= x.wr ? 'good' : 'bad'} title={`its usual win rate is ${pct(x.wr)}`}>{pct(r.wr)}</b>
           {extra && <small className="muted">{extra(r)}</small>}
         </div>
       ))}
@@ -254,8 +254,26 @@ export function HeroPanel({ assets, x, list, lanes, params, flairLabel, onClose,
             })}
           </div>
         </div>
-        <p className="muted small">Matchups and teammates: win rate in games with both heroes (300+ games). Lane partners: soul lead over the enemy lane at 12 minutes when laning together.</p>
+        <p className="muted small">Matchups and teammates: win rate in games with both heroes ({pairMin}+ games{pairMin < 300 ? ', pros only' : ''}). Lane partners: soul lead over the enemy lane at 12 minutes when laning together.</p>
       </div>
     </div>
   )
+}
+
+// The API fails on these queries with many account ids over a long window, so a big id list is sent in parts and the
+// parts' wins and games are added up per pair.
+async function chunked<T extends { wins: number; matches_played: number }>(path: string, params: Params, key: (r: T) => string): Promise<T[]> {
+  const ids = params.account_ids
+  if (!Array.isArray(ids) || ids.length <= 40) return get<T[]>(path, params).catch(() => [] as T[])
+  const parts: unknown[][] = []
+  for (let i = 0; i < ids.length; i += 40) parts.push(ids.slice(i, i + 40))
+  const res = await Promise.all(parts.map((p) => get<T[]>(path, { ...params, account_ids: p } as Params).catch(() => [] as T[])))
+  const sum = new Map<string, T>()
+  for (const r of res.flat()) {
+    const k = key(r)
+    const x = sum.get(k)
+    if (x) sum.set(k, { ...x, wins: x.wins + r.wins, matches_played: x.matches_played + r.matches_played })
+    else sum.set(k, { ...r })
+  }
+  return [...sum.values()]
 }

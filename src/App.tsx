@@ -118,8 +118,9 @@ export default function App() {
             assets={assets}
             filters={filters}
             setRanks={(minTier, maxTier) => setFilters((f) => ({ ...f, minTier, maxTier }))}
-            source={route.tab === 'helper' ? source : 'ranks'}
-            setSource={route.tab === 'helper' ? setSource : undefined}
+            source={route.tab === 'helper' ? source : route.tab === 'heroes' && source === 'pros' ? 'pros' : 'ranks'}
+            setSource={route.tab === 'helper' || route.tab === 'heroes' ? setSource : undefined}
+            people={route.tab === 'heroes' ? ['pros'] : undefined}
           />
         )}
         {heroTab && <HeroPicker assets={assets} heroId={route.heroId} onPick={pickHero} />}
@@ -130,7 +131,7 @@ export default function App() {
         ) : route.tab === 'patches' ? (
           <Patches assets={assets} heroId={route.heroId} openHero={(id) => setRoute({ ...route, tab: 'helper', heroId: id })} />
         ) : route.tab === 'heroes' ? (
-          <Heroes assets={assets} filters={filters} openHero={(id) => setRoute({ ...route, tab: 'helper', heroId: id })} />
+          <Heroes assets={assets} filters={filters} prosOnly={source === 'pros'} openHero={(id) => setRoute({ ...route, tab: 'helper', heroId: id })} />
         ) : route.tab === 'analysis' ? (
           <Analysis assets={assets} filters={filters} player={route.analysed} setPlayer={(analysed) => setRoute({ ...route, analysed })} />
         ) : route.tab === 'me' ? (
