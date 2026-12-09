@@ -152,7 +152,7 @@ export function Investment({ hero, bySlot }: { hero: Hero; bySlot: Record<Item['
 
 export function NextItems({ assets, ctx, build, rated, onAdd, onOpen }: { assets: Assets; ctx: Ctx; build: number[]; rated: RatedSet | null; onAdd: (id: number) => void; onOpen: (id: number) => void }) {
   const have = build.slice(-NEXT_FROM)
-  const key = [ctx.heroId, ctx.source, JSON.stringify(ctx.filters), JSON.stringify(ctx.style), have.join(',')].join('|')
+  const key = [ctx.heroId, ctx.source, JSON.stringify(ctx.filters), have.join(',')].join('|')
   const data = useLoad(() => heroItems(ctx, have), [key])
 
   const list = useMemo(() => {

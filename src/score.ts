@@ -4,12 +4,12 @@
 // bell curve: 50 = average item here, 80+ = clearly among the best, 20- = clearly among the worst.
 
 export const SCORE_PARTS = [
-  { key: 'phase', label: 'Vs items bought at the same time', hint: 'Win rate against other items bought in the same phase of the game (fair to late items)', def: 25 },
-  { key: 'delta', label: 'Win rate vs hero average', hint: 'Win rate of games with the item minus the hero\'s win rate, small samples pulled toward 0', def: 15 },
-  { key: 'sure', label: 'Proven win rate', hint: 'Worst case of the 95% range minus the hero average: rewards items that win across many games', def: 15 },
-  { key: 'popular', label: 'Popularity', hint: 'Share of games that buy it: what players settle on', def: 20 },
+  { key: 'phase', label: 'Vs buys at the same souls', hint: 'Win rate against every other item bought with the same souls in hand: takes out "richer players win more"', def: 30 },
+  { key: 'delta', label: 'Win rate vs hero average', hint: 'Win rate of games with the item minus the hero\'s win rate, small samples pulled toward 0 (favours late items: long games)', def: 8 },
+  { key: 'sure', label: 'Proven win rate', hint: 'Worst case of the 95% range minus what buys at the same souls win: rewards items that win across many games', def: 15 },
+  { key: 'popular', label: 'Popularity', hint: 'Share of games that buy it. Kept low: most players copy the top in-game builds, so it shows habit more than strength', def: 3 },
   { key: 'pros', label: 'Bought by pros', hint: 'How often known pro players buy it on this hero, and how they do with it', def: 20 },
-  { key: 'high', label: 'Bought at high rank', hint: 'How often Ascendant and Eternus players buy it on this hero, and how they do with it', def: 15 },
+  { key: 'high', label: 'Bought at Oracle+', hint: 'How Oracle and higher players do with it on this hero (and how often they buy it)', def: 15 },
   { key: 'fair', label: 'Fair rating (WPA)', hint: 'Win chance added compared with players in the same game state (only with rank-based data)', def: 15 },
   { key: 'vs', label: 'Vs your enemies', hint: 'How much better it does against the enemy heroes you picked than usual', def: 40 },
 ] as const
@@ -61,7 +61,7 @@ export function scoreItems(inputs: ScoreInput[], w: ScoreWeights): Map<number, I
 export function refValue(ref: { pick: number; delta: number } | undefined, haveRef: boolean): number | null {
   if (!haveRef) return null
   if (!ref) return -0.05 // the group never buys it on this hero
-  return Math.sqrt(ref.pick) * 0.2 + ref.delta
+  return Math.sqrt(ref.pick) * 0.05 + ref.delta
 }
 
 export const scoreClass = (p: number) => (p >= 75 ? 'sc-top' : p >= 60 ? 'sc-good' : p >= 40 ? 'sc-mid' : p >= 25 ? 'sc-low' : 'sc-bad')

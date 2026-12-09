@@ -104,7 +104,7 @@ function ItemsView({ scope, onPick }: { scope: Scope; onPick: (id: number) => vo
   const wpa = useLoad(() => wpaStats(scope).catch(() => [] as Wpa[]), [assets, scope.filters, heroId])
   const wpaById = useMemo(() => new Map((wpa.data ?? []).map((w) => [w.item_id, w])), [wpa.data])
   const ref = useLoad(() => refStats(assets, scope.filters, heroId).catch(() => null), [assets, scope.filters, heroId])
-  const weights = useWeights('lockr:score-weights', SCORE_PARTS)
+  const weights = useWeights('lockr:score-weights2', SCORE_PARTS)
 
   const base = main.data?.[0]
   const baseWr = base?.matches ? base.wins / base.matches : 0

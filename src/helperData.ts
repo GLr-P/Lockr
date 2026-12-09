@@ -13,72 +13,18 @@ export interface Ctx {
   filters: Filters
   heroId: number
   source: Source
-  style?: Style // only games of one playstyle
 }
 
-/* ---------- playstyles ---------- */
-
-export type StyleId = 'any' | 'gun' | 'spirit' | 'melee' | 'support'
-export interface Style {
-  id: StyleId
-  include: number[] // games where the player bought this item…
-  exclude: number[] // …and none of these (the other styles' key items)
-}
-export const STYLE_LABEL: Record<StyleId, string> = { any: 'Any', gun: 'Gun', spirit: 'Spirit', melee: 'Melee', support: 'Support' }
-
-// Items that mark a melee or support player whatever the hero
-const MELEE = ['upgrade_boxing_glove', 'upgrade_crushing_fists', 'upgrade_melee_charge', 'upgrade_melee_rebuttal']
+// Items that mark a support player whatever the hero
 export const SUPPORT_ITEMS = ['upgrade_rescue_beam', 'upgrade_health_nova', 'upgrade_divine_barrier', 'upgrade_guardian_ward', 'upgrade_restorative_locket', 'upgrade_dps_aura', 'upgrade_nullification_aura']
-const STYLE_MIN_PICK = 0.03
 
-export interface StyleOption {
-  id: Exclude<StyleId, 'any'>
-  candidates: { itemId: number; pick: number }[] // key items, most bought first
-}
-
-/** Which playstyles this hero is really played with, and the key items that mark each (from what players buy). */
-export function styleOptions(rows: { item_id: number; matches: number }[], total: number, assets: Assets): StyleOption[] {
-  const picks = rows
-    .map((r) => ({ itemId: r.item_id, pick: total ? r.matches / total : 0, item: assets.itemById.get(r.item_id) }))
-    .filter((r) => r.item && r.pick >= STYLE_MIN_PICK)
-    .sort((a, b) => b.pick - a.pick)
-  const special = new Set([...MELEE, ...SUPPORT_ITEMS])
-  const pick = (test: (i: NonNullable<(typeof picks)[number]['item']>) => boolean) =>
-    picks.filter((p) => test(p.item!)).map(({ itemId, pick }) => ({ itemId, pick }))
-  const out: StyleOption[] = [
-    { id: 'gun', candidates: pick((i) => i.slot === 'weapon' && i.tier >= 3 && !special.has(i.className)) },
-    { id: 'spirit', candidates: pick((i) => i.slot === 'spirit' && i.tier >= 3) },
-    { id: 'melee', candidates: pick((i) => MELEE.includes(i.className)) },
-    { id: 'support', candidates: pick((i) => SUPPORT_ITEMS.includes(i.className)) },
-  ]
-  return out.filter((o) => o.candidates.length)
-}
-
-/** A playstyle filter: its key item, without the other styles' first key items. */
-export function makeStyle(id: StyleId, options: StyleOption[], chosen?: number): Style | undefined {
-  if (id === 'any') return undefined
-  const me = options.find((o) => o.id === id)
-  if (!me) return undefined
-  const key = chosen && me.candidates.some((c) => c.itemId === chosen) ? chosen : me.candidates[0].itemId
-  const exclude = options.filter((o) => o.id !== id).map((o) => o.candidates[0].itemId).filter((x) => x !== key)
-  return { id, include: [key], exclude }
-}
-
-/** Playstyle of a published build, from its items. */
-export function buildStyle(itemIds: number[], assets: Assets): StyleId {
-  const items = itemIds.map((id) => assets.itemById.get(id)).filter((i): i is NonNullable<typeof i> => !!i)
-  if (items.some((i) => ['upgrade_boxing_glove', 'upgrade_crushing_fists'].includes(i.className))) return 'melee'
-  if (items.filter((i) => SUPPORT_ITEMS.includes(i.className)).length >= 2) return 'support'
-  const souls = { weapon: 0, spirit: 0, vitality: 0 }
-  for (const i of items) if (i.tier >= 2) souls[i.slot] += i.cost
-  return souls.spirit > souls.weapon ? 'spirit' : 'gun'
-}
+/** Rank used for backend numbers (souls by minute, the "high rank" Score part): Oracle and above. */
+export const REF_TIER = 8
 
 /** Match filters + the accounts to restrict to (none = everyone in the rank range) + the playstyle's items. */
 export async function sourceParams(c: Ctx): Promise<{ p: Params; accounts?: number[] }> {
-  const st: Params = c.style ? { include_item_ids: c.style.include, exclude_item_ids: c.style.exclude.length ? c.style.exclude : undefined } : {}
-  if (c.source === 'ranks') return { p: { ...filterParams(c.filters, c.assets, c.heroId), ...st } }
-  const p = { ...filterParams({ ...c.filters, minTier: 0, maxTier: 11 }, c.assets, c.heroId), ...st }
+  if (c.source === 'ranks') return { p: filterParams(c.filters, c.assets, c.heroId) }
+  const p = filterParams({ ...c.filters, minTier: 0, maxTier: 11 }, c.assets, c.heroId)
   if (c.source === 'pros') return { p, accounts: await proAccountIds() }
   if (c.source === 'me') return { p, accounts: meId() ? [meId()] : [] }
   const region = (localStorage.getItem('lockr:region') as Region) || 'NAmerica'
@@ -92,10 +38,10 @@ export const minGames = (c: Ctx, everyone: number, few: number) => (c.source ===
 /* ---------- item flow: what's bought in each phase ---------- */
 
 export const PHASES = [
-  { name: 'Lane', range: '0–9 min' },
-  { name: 'Early', range: '9–20 min' },
-  { name: 'Mid game', range: '20–30 min' },
-  { name: 'Late game', range: '30 min+' },
+  { name: 'Lane', range: '0–12 min', end: 12 },
+  { name: 'Early', range: '12–20 min', end: 20 },
+  { name: 'Mid game', range: '20–26 min', end: 26 },
+  { name: 'Late game', range: '26 min+', end: 999 },
 ]
 
 export interface FlowNode {
@@ -300,7 +246,7 @@ export interface RefStat {
 export type RefMap = Map<number, RefStat> | null
 const REF_SHRINK = 40
 
-/** What pros and Ascendant+ players buy on this hero (same time window), for the Score. */
+/** What pros and Oracle+ players buy on this hero (same time window), for the Score. */
 export async function refStats(assets: Assets, filters: Filters, heroId: number): Promise<{ pros: RefMap; high: RefMap }> {
   const conv = (d: { rows: ItemRowRaw[]; games: number; wins: number } | null): RefMap => {
     if (!d || !d.games) return null
@@ -309,7 +255,7 @@ export async function refStats(assets: Assets, filters: Filters, heroId: number)
   }
   const [pros, high] = await Promise.all([
     heroItems({ assets, filters, heroId, source: 'pros' }).catch(() => null),
-    heroItems({ assets, filters: { ...filters, minTier: 10, maxTier: 11 }, heroId, source: 'ranks' }).catch(() => null),
+    heroItems({ assets, filters: { ...filters, minTier: REF_TIER, maxTier: 11 }, heroId, source: 'ranks' }).catch(() => null),
   ])
   return { pros: conv(pros), high: conv(high) }
 }

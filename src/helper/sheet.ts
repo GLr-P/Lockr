@@ -3,41 +3,13 @@
 // cleanse, defence, escape, utility, support). Everything is worked out from the rated items (helper/shared.ts).
 import type { Assets, Hero, Item } from '../data'
 import { SUPPORT_ITEMS } from '../helperData'
-import type { Rated, RatedSet } from './shared'
+import { MIN_GAMES, type Rated, type RatedSet } from './shared'
+import { phaseOfSouls, type Clock } from './engine'
+export type { Clock }
 
 export const SLOTS = 12
 export const SPIKE_AT = 4800 // every hero's big investment jump
 type Slot = Item['slot']
-
-/* ---------- souls → minutes ---------- */
-
-/** Minute a player reaches a soul total, fitted from when items are bought (souls at buy vs buy time). */
-export interface Clock {
-  minuteAt: (souls: number) => number
-  soulsAt: (minute: number) => number
-}
-export function fitClock(rated: RatedSet, buyTime: Map<number, number>): Clock {
-  // one anchor per phase: average souls at buy and average buy minute of its items (weighted by games)
-  const anchors: [number, number][] = [[0, 0]]
-  for (let c = 0; c < 4; c++) {
-    const pts = rated.items.filter((r) => r.phase === c && r.soulsAtBuy > 0 && (buyTime.get(r.item.id) ?? 0) > 0)
-    const W = pts.reduce((s, r) => s + r.matches, 0)
-    if (!W) continue
-    const x = pts.reduce((s, r) => s + r.matches * r.soulsAtBuy, 0) / W
-    const y = pts.reduce((s, r) => s + r.matches * buyTime.get(r.item.id)!, 0) / W / 60
-    const [px, py] = anchors[anchors.length - 1]
-    if (x > px && y > py) anchors.push([x, y])
-  }
-  if (anchors.length < 3) anchors.splice(1, anchors.length, [15000, 10], [45000, 35]) // fallback: about 1,200-1,500 souls a minute
-  const interp = (v: number, from: 0 | 1) => {
-    const to = from === 0 ? 1 : 0
-    let i = 1
-    while (i < anchors.length - 1 && anchors[i][from] < v) i++
-    const [p, q] = [anchors[i - 1], anchors[i]]
-    return Math.max(0, p[to] + ((v - p[from]) * (q[to] - p[to])) / (q[from] - p[from]))
-  }
-  return { minuteAt: (souls) => interp(souls, 0), soulsAt: (minute) => interp(minute, 1) }
-}
 
 /* ---------- ownership: upgrades, sells, investment ---------- */
 
@@ -96,132 +68,265 @@ export function paid(id: number, before: number[], assets: Assets): number {
 
 export interface SheetSteps {
   lane: number[]
+  early: number[]
   mid: number[]
   late: number[]
 }
 
 export interface SpikePlan {
   slot: Slot
-  items: number[] // the set that reaches 4,800 in that slot
-  cost: number
+  items: number[] // what to buy to reach 4,800 in that slot (on top of what's owned)
+  have: number // souls already in that slot before these
+  cost: number // souls these cost (components already owned are free)
+  minute: number // when an average Oracle+ player has the souls for it
   bonus: number
+  value: number // average rating of the items
   why: string
 }
 
-const MIN_PICK = { ranks: 0.05, few: 0.1 }
+const SLOT_LABEL: Record<Slot, string> = { weapon: 'Weapon', vitality: 'Vitality', spirit: 'Spirit' }
+const SLOT_NAMES: Slot[] = ['weapon', 'vitality', 'spirit']
 
-/** The suggested build: lane within its soul budget (spike items first), mid core, late core. */
-export function autoBuild(rated: RatedSet, assets: Assets, hero: Hero, clock: Clock, fewPlayers: boolean, endSouls: number): { steps: SheetSteps; spike: SpikePlan | null } {
-  const minPick = fewPlayers ? MIN_PICK.few : MIN_PICK.ranks
-  const ok = (r: Rated) => r.pick >= minPick && r.item.tier <= 5
-  const byScore = (a: Rated, b: Rated) => b.score - a.score
-  const used = new Set<number>()
+/** Souls each slot holds after buying these items in order (upgrades replace their components). */
+export function slotSouls(ids: number[], assets: Assets): Record<Slot, number> {
+  return investment(ownership(ids, assets), assets)
+}
 
-  // late and mid core first: lane components of these aren't wasted
-  const late = rated.items.filter((r) => r.phase === 3 && ok(r)).sort(byScore).slice(0, 4)
-  late.forEach((r) => used.add(r.item.id))
-  const mid = rated.items
-    .filter((r) => (r.phase === 1 || r.phase === 2) && ok(r) && !used.has(r.item.id))
-    .sort(byScore)
-    .slice(0, 7)
-  mid.forEach((r) => used.add(r.item.id))
-  const later = [...mid, ...late]
-  const feeds = (id: number) => later.some((r) => r.item.components.includes(id))
-
-  const spike = spikePlan(rated, assets, hero, minPick, feeds, later)
-
-  // lane: spike items bought in lane, then the best lane items while souls last
-  const laneBudget = clock.soulsAt(9)
-  const lane: Rated[] = []
-  let spent = 0
-  const tryAdd = (r: Rated, force = false) => {
-    if (lane.includes(r) || used.has(r.item.id)) return
-    if (!force && spent + r.item.cost > laneBudget) return
-    lane.push(r)
-    spent += r.item.cost
+/** Souls spent on a list bought in order (components already held make an upgrade cheaper). */
+export function spent(ids: number[], assets: Assets, before: number[] = []): number {
+  const held = [...before]
+  let s = 0
+  for (const id of ids) {
+    s += paid(id, held, assets)
+    held.push(id)
   }
-  for (const id of spike?.items ?? []) {
-    const r = rated.byId.get(id)
-    if (r && r.phase === 0) tryAdd(r, true)
-  }
-  rated.items
-    .filter((r) => r.phase === 0 && ok(r))
-    .sort((a, b) => b.score + (feeds(b.item.id) ? 0.3 : 0) - (a.score + (feeds(a.item.id) ? 0.3 : 0)))
-    .forEach((r) => tryAdd(r))
-  lane.forEach((r) => used.add(r.item.id))
-
-  // spike items past lane go first in mid game
-  const spikeMid = (spike?.items ?? []).map((id) => rated.byId.get(id)).filter((r): r is Rated => !!r && !lane.includes(r))
-  const midOrder = [...spikeMid, ...mid.filter((r) => !spikeMid.includes(r)).sort((a, b) => a.soulsAtBuy - b.soulsAtBuy)]
-  // a mid item never comes before its own components
-  const byBuy = (list: Rated[]) => list.sort((a, b) => a.soulsAtBuy - b.soulsAtBuy).map((r) => r.item.id)
-  // late items only while the whole build fits in the souls an average game ends with
-  const all = [...lane, ...midOrder, ...late]
-  const cost = (list: Rated[]) => list.reduce((s, r) => s + r.item.cost, 0) - list.reduce((s, r) => s + r.item.components.filter((c) => list.some((o) => o.item.id === c)).reduce((t, c) => t + (assets.itemById.get(c)?.cost ?? 0), 0), 0)
-  while (endSouls > 0 && late.length > 1 && cost(all) > endSouls) {
-    const worst = late.reduce((a, b) => (b.score < a.score ? b : a))
-    late.splice(late.indexOf(worst), 1)
-    all.splice(all.indexOf(worst), 1)
-  }
-  return {
-    steps: {
-      lane: byBuy(lane),
-      mid: [...new Set(midOrder.map((r) => r.item.id))],
-      late: byBuy(late.filter((r) => !spikeMid.includes(r))),
-    },
-    spike,
-  }
+  return s
 }
 
 /**
- * The best way to the 4,800-soul spike in the hero's main slot: every set of up to 6 good lane/early items in that slot is
- * tried (an upgrade and its component count once). Sets that land within 800 souls of the cheapest are compared by score,
- * with a bonus for items that later upgrade into core items (no souls lost).
+ * Fastest good way to the 4,800 spike in one slot from what is already owned: every set of up to 4 good items (phase
+ * up to mid game) that gets the slot there is tried. Sets within 800 souls of the cheapest compete on rating.
  */
-function spikePlan(rated: RatedSet, assets: Assets, hero: Hero, minPick: number, feeds: (id: number) => boolean, later: Rated[]): SpikePlan | null {
-  // main slot: where the core build puts its souls
-  const souls: Record<Slot, number> = { weapon: 0, vitality: 0, spirit: 0 }
-  for (const r of rated.phases.flatMap((p) => p.core)) souls[r.item.slot] += r.item.cost * Math.max(0.2, r.pick)
-  const slot = (Object.keys(souls) as Slot[]).sort((a, b) => souls[b] - souls[a])[0]
+export function spikeFor(slot: Slot, owned: number[], rated: RatedSet, assets: Assets, hero: Hero, clock: Clock, minN: number, feeds: (id: number) => boolean = () => false): SpikePlan | null {
   const tier = hero.investments[slot].find((t) => t.at === SPIKE_AT) ?? hero.investments[slot].find((t) => t.at >= SPIKE_AT)
   if (!tier) return null
-
+  const have = slotSouls(owned, assets)[slot]
+  const ownedCost = spent(owned, assets)
+  if (have >= SPIKE_AT) return null
   const pool = rated.items
-    .filter((r) => r.item.slot === slot && r.phase <= 1 && r.pick >= minPick / 2)
-    .concat(later.filter((r) => r.item.slot === slot && r.item.cost <= SPIKE_AT && r.phase <= 2))
-    .filter((r, i, a) => a.indexOf(r) === i)
+    .filter((r) => r.item.slot === slot && r.phase <= 2 && r.item.tier <= 3 && r.matches >= minN && !owned.includes(r.item.id))
     .sort((a, b) => b.score - a.score)
     .slice(0, 12)
-  if (!pool.length) return null
-
-  let best: { set: Rated[]; cost: number; value: number } | null = null
   const sets: { set: Rated[]; cost: number; value: number }[] = []
   const n = pool.length
   for (let mask = 1; mask < 1 << n; mask++) {
     const set: Rated[] = []
-    for (let i = 0; i < n; i++) if (mask & (1 << i)) set.push(pool[i])
-    if (set.length > 6) continue
-    // an item and its own component: the component is part of the upgrade, so drop the component's cost
-    const cost = set.reduce((s, r) => s + (set.some((o) => o.item.components.includes(r.item.id)) ? 0 : r.item.cost), 0)
-    if (cost < SPIKE_AT) continue
-    const value = set.reduce((s, r) => s + r.score + (feeds(r.item.id) ? 0.3 : 0), 0) / set.length
+    for (let i = 0; i < n && set.length <= 4; i++) if (mask & (1 << i)) set.push(pool[i])
+    if (set.length > 4) continue
+    const ids = set.sort((a, b) => a.item.cost - b.item.cost).map((r) => r.item.id)
+    if (slotSouls([...owned, ...ids], assets)[slot] < SPIKE_AT) continue
+    const cost = spent(ids, assets, owned)
+    const value = set.reduce((s, r) => s + r.score + (feeds(r.item.id) ? 0.2 : 0), 0) / set.length
     sets.push({ set, cost, value })
   }
   if (!sets.length) return null
   const cheapest = Math.min(...sets.map((s) => s.cost))
-  for (const s of sets) if (s.cost <= cheapest + 800 && (!best || s.value > best.value || (s.value === best.value && s.cost < best.cost))) best = s
-  if (!best) return null
-  const items = best.set.sort((a, b) => a.item.cost - b.item.cost || a.soulsAtBuy - b.soulsAtBuy).map((r) => r.item.id)
-  // components before their upgrades
+  const best = sets.filter((s) => s.cost <= cheapest + 800).sort((a, b) => b.value - a.value || a.cost - b.cost)[0]
+  const items = best.set.map((r) => r.item.id)
   items.sort((a, b) => (assets.itemById.get(b)?.components.includes(a) ? -1 : assets.itemById.get(a)?.components.includes(b) ? 1 : 0))
-  const label = { weapon: 'Weapon', vitality: 'Vitality', spirit: 'Spirit' }[slot]
+  const minute = clock.minuteAt(ownedCost + best.cost)
+  const ownedNote = have ? ` You already have ${have.toLocaleString()} souls in ${SLOT_LABEL[slot].toLowerCase()} items, so only ${best.cost.toLocaleString()} more are needed.` : ''
   return {
     slot,
     items,
+    have,
     cost: best.cost,
+    minute,
     bonus: tier.bonus,
-    why: `${label} is where this build puts most of its souls, so the ${SPIKE_AT.toLocaleString()} spike there pays off most. Of every way to reach it with good items, this is among the cheapest (${best.cost.toLocaleString()} souls) and rates best.`,
+    value: best.value,
+    why: `The cheapest strong way to ${SPIKE_AT.toLocaleString()} souls in ${SLOT_LABEL[slot].toLowerCase()} items.${ownedNote} An average Oracle+ player has the souls at about ${Math.round(minute)} min.`,
   }
+}
+
+/** Every slot's spike from what's owned, best first: earlier spikes and better items win; the build's main slot gets a nudge. */
+export function spikeOptions(owned: number[], mainSlot: Slot | null, rated: RatedSet, assets: Assets, hero: Hero, clock: Clock, minN: number, feeds?: (id: number) => boolean): SpikePlan[] {
+  const plans = SLOT_NAMES.map((s) => spikeFor(s, owned, rated, assets, hero, clock, minN, feeds)).filter((p): p is SpikePlan => !!p)
+  const first = Math.min(...plans.map((p) => p.minute))
+  const rank = (p: SpikePlan) => p.value - 0.06 * (p.minute - first) + (p.slot === mainSlot ? 0.25 : 0)
+  return plans.sort((a, b) => rank(b) - rank(a))
+}
+
+/** The slot the build's core puts most of its souls in. */
+export function mainSlotOf(ids: number[], assets: Assets): Slot {
+  const souls: Record<Slot, number> = { weapon: 0, vitality: 0, spirit: 0 }
+  for (const id of ids) {
+    const it = assets.itemById.get(id)
+    if (it) souls[it.slot] += it.cost
+  }
+  return SLOT_NAMES.sort((a, b) => souls[b] - souls[a])[0]
+}
+
+/**
+ * The suggested build. Each phase is filled with its best-rated items (rating, not popularity) up to the souls an average
+ * Oracle+ player earns in that phase (soul clock), lane items that upgrade into later core count extra, and the fastest
+ * good spike (from what the lane already owns) goes first in the next phase. Late game fills the build to 12 slots.
+ */
+export function autoBuild(rated: RatedSet, assets: Assets, hero: Hero, clock: Clock, fewPlayers: boolean): { steps: SheetSteps; spike: SpikePlan | null; spikes: SpikePlan[] } {
+  const minN = fewPlayers ? MIN_GAMES.few : MIN_GAMES.ranks
+  const ok = (r: Rated) => r.matches >= minN && r.item.tier <= 4
+  const byScore = (a: Rated, b: Rated) => b.score - a.score
+  const ends = [...clock.phaseSouls] // souls at the end of lane, early, mid
+  const budget = [ends[0], ends[1] - ends[0], ends[2] - ends[1]]
+
+  // late core first, so lane/early components of it get a bonus (their souls aren't lost)
+  const lateCore = rated.items.filter((r) => r.phase === 3 && ok(r)).sort(byScore).slice(0, 6)
+  const midCore = rated.items.filter((r) => r.phase === 2 && ok(r)).sort(byScore).slice(0, 6)
+  const feeds = (id: number) => [...lateCore, ...midCore].some((r) => r.item.components.includes(id))
+  const mainSlot = mainSlotOf([...midCore, ...lateCore].map((r) => r.item.id), assets)
+
+  const build: number[] = []
+  const fill = (phase: number, cap: number, first: number[] = [], maxItems = 8) => {
+    const out: number[] = []
+    let s = 0
+    for (const id of first) {
+      if (build.includes(id)) continue
+      s += paid(id, build, assets)
+      build.push(id)
+      out.push(id)
+    }
+    const pool = rated.items
+      .filter((r) => r.phase === phase && ok(r) && !build.includes(r.item.id))
+      .sort((a, b) => b.score + (feeds(b.item.id) ? 0.2 : 0) - (a.score + (feeds(a.item.id) ? 0.2 : 0)))
+    for (const r of pool) {
+      if (out.length >= maxItems) break
+      const c = paid(r.item.id, build, assets)
+      if (s + c > cap) continue
+      s += c
+      build.push(r.item.id)
+      out.push(r.item.id)
+    }
+    return out
+  }
+
+  const lane = fill(0, budget[0], [], 6)
+  const spikes = spikeOptions(lane, mainSlot, rated, assets, hero, clock, minN, feeds)
+  const spike = spikes[0] ?? null
+  const early = fill(1, budget[1], spike?.items ?? [])
+  const mid = fill(2, budget[2])
+  // late: best late items until 12 slots are held at the end
+  const late: number[] = []
+  for (const r of rated.items.filter((r) => r.phase === 3 && ok(r)).sort(byScore)) {
+    const held = ownership([...build, r.item.id], assets).filter((o) => !o.consumedBy && !o.sold).length
+    if (late.length >= 5 || (held > SLOTS && late.length >= 2)) break
+    build.push(r.item.id)
+    late.push(r.item.id)
+  }
+  const inOrder = (ids: number[]) => [...ids].sort((a, b) => (rated.byId.get(a)?.soulsAtBuy ?? 0) - (rated.byId.get(b)?.soulsAtBuy ?? 0))
+  // a phase's own items in the order players buy them; spike items stay first
+  const sp = new Set(spike?.items ?? [])
+  return {
+    steps: { lane: inOrder(lane), early: [...early.filter((id) => sp.has(id)), ...inOrder(early.filter((id) => !sp.has(id)))], mid: inOrder(mid), late: inOrder(late) },
+    spike,
+    spikes,
+  }
+}
+
+/* ---------- what to buy next ---------- */
+
+export interface NextPath {
+  id: string
+  label: string
+  hint: string
+  items: number[]
+  cost: number
+  minute: number
+  spike?: SpikePlan
+}
+
+const ROAM = ['upgrade_sprint_booster', 'upgrade_cardio_calibrator', 'upgrade_fleetfoot_boots', 'upgrade_improved_stamina', 'upgrade_superior_stamina', 'upgrade_warp_stone', 'upgrade_rocket_booster', 'upgrade_magic_carpet', 'upgrade_kinetic_sash', 'upgrade_veil_walker']
+const SUSTAIN = ['upgrade_health_stimpak', 'upgrade_endurance', 'upgrade_medic_bullets', 'upgrade_vampire', 'upgrade_health_stealing_magic', 'upgrade_healing_booster', 'upgrade_damage_recycler', 'upgrade_mystic_regeneration', 'upgrade_resonant_healing', 'upgrade_healbuff', 'upgrade_siphon_bullets', 'upgrade_lifestrike_gauntlets', 'upgrade_spirit_snatch', 'upgrade_health', 'upgrade_chonky']
+const SAFETY = ['upgrade_regenerating_bullet_shield', 'upgrade_spirit_bubble', 'upgrade_weapon_shielding', 'upgrade_vex_barrier', 'upgrade_debuff_reducer', 'upgrade_return_fire', 'upgrade_improved_bullet_armor', 'upgrade_tech_purge', 'upgrade_reduce_debuff_duration', 'upgrade_counterspell', 'upgrade_auto_cleanse', 'upgrade_unstoppable', 'upgrade_self_bubble', 'upgrade_absorbing_armor', 'upgrade_deflecting_armor', 'upgrade_spellbreaker']
+
+/**
+ * From the items you have: each slot's spike (what to add and when you'd have the souls), and the best 1-2 items for
+ * roaming, sustain and safety that fit in the next few minutes of souls.
+ */
+export function nextPaths(owned: number[], rated: RatedSet, assets: Assets, hero: Hero, clock: Clock, fewPlayers: boolean): NextPath[] {
+  const minN = fewPlayers ? MIN_GAMES.few : MIN_GAMES.ranks
+  const ownedCost = spent(owned, assets)
+  const now = clock.minuteAt(ownedCost)
+  const out: NextPath[] = spikeOptions(owned, mainSlotOf(owned, assets), rated, assets, hero, clock, minN).map((p) => ({
+    id: `spike-${p.slot}`,
+    label: `${SLOT_LABEL[p.slot]} spike`,
+    hint: `${SLOT_LABEL[p.slot]} items to ${SPIKE_AT.toLocaleString()} souls (+${p.bonus}${p.slot === 'weapon' ? '% weapon damage' : p.slot === 'vitality' ? '% base health' : ' spirit power'} in total)`,
+    items: p.items,
+    cost: p.cost,
+    minute: p.minute,
+    spike: p,
+  }))
+  // a utility goal: the best 2 items of that kind that fit about 8 minutes of souls from now
+  const room = clock.soulsAt(now + 8) - ownedCost
+  const goal = (id: string, label: string, hint: string, classes: string[]) => {
+    const pool = rated.items
+      .filter((r) => classes.includes(r.item.className) && !owned.includes(r.item.id) && r.matches >= minN && r.phase <= phaseOfSouls(clock, ownedCost + 3200))
+      .sort((a, b) => b.score - a.score)
+    const items: number[] = []
+    let cost = 0
+    for (const r of pool) {
+      const c = paid(r.item.id, [...owned, ...items], assets)
+      if (cost + c > room || items.length >= 2) continue
+      items.push(r.item.id)
+      cost += c
+    }
+    if (items.length) out.push({ id, label, hint, items, cost, minute: clock.minuteAt(ownedCost + cost) })
+  }
+  goal('roam', 'Roam', 'Move faster between lanes and fights', ROAM)
+  goal('sustain', 'Sustain', 'Heal more, stay in lane or fights longer', SUSTAIN)
+  goal('safety', 'Safety', 'Survive burst, crowd control and focus fire', SAFETY)
+  return out
+}
+
+/* ---------- situational options for each phase ---------- */
+
+export interface SituPick {
+  id: number
+  why: string
+}
+const SITU: { why: string; classes: string[] }[] = [
+  { why: 'vs gun', classes: ['upgrade_regenerating_bullet_shield', 'upgrade_weapon_shielding', 'upgrade_improved_bullet_armor', 'upgrade_return_fire', 'upgrade_deflecting_armor', 'upgrade_metal_skin'] },
+  { why: 'vs spirit', classes: ['upgrade_spirit_bubble', 'upgrade_tech_purge', 'upgrade_counterspell', 'upgrade_absorbing_armor'] },
+  { why: 'sustain', classes: SUSTAIN },
+  { why: 'anti-heal', classes: ['upgrade_healbane', 'upgrade_toxic_bullets', 'upgrade_inhibitor'] },
+  { why: 'cleanse', classes: ['upgrade_debuff_reducer', 'upgrade_reduce_debuff_duration', 'upgrade_unstoppable', 'upgrade_auto_cleanse', 'upgrade_spellbreaker'] },
+  { why: 'escape', classes: ['upgrade_warp_stone', 'upgrade_rocket_booster', 'upgrade_magic_carpet', 'upgrade_self_bubble', 'upgrade_cloaking_device_active', 'upgrade_phantom_strike', 'upgrade_sprint_booster', 'upgrade_cardio_calibrator'] },
+]
+/** Why an item is a situational pick ("vs gun", "sustain"…). */
+export const situWhy = (it?: Item) => (it && SITU.find((g) => g.classes.includes(it.className))?.why) || 'situational'
+
+const SITU_TIERS = [
+  [1, 2],
+  [1, 2, 3],
+  [2, 3, 4],
+  [3, 4],
+] // item tiers that make sense to buy in each phase
+
+/** For each phase: the best answer of each kind that fits that stage (e.g. Battle Vest vs gun in lane), not already in the build. */
+export function situationalByPhase(rated: RatedSet, assets: Assets, taken: Set<number>): SituPick[][] {
+  const used = new Set(taken)
+  return SITU_TIERS.map((tiers) => {
+    const out: SituPick[] = []
+    for (const g of SITU) {
+      const best = assets.items
+        .filter((i) => g.classes.includes(i.className) && tiers.includes(i.tier) && !used.has(i.id))
+        .map((i) => ({ i, r: rated.byId.get(i.id) }))
+        .filter((x) => x.r && x.r.points >= 40) // only answers that actually do well on this hero
+        .sort((a, b) => (b.r ? b.r.score : -9) - (a.r ? a.r.score : -9))[0]
+      if (!best) continue
+      used.add(best.i.id)
+      out.push({ id: best.i.id, why: g.why })
+    }
+    return out
+  })
 }
 
 /* ---------- situational groups ---------- */

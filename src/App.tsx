@@ -51,7 +51,7 @@ function writeRoute(r: Route) {
   history.replaceState(null, '', `#${q.toString().replace(/%2C/g, ',')}`)
 }
 
-const FILTERS_KEY = 'lockr:filters'
+const FILTERS_KEY = 'lockr:filters2' // v0.8.0: Oracle+ became the default
 function loadFilters(): Filters {
   try {
     return { ...defaultFilters, ...JSON.parse(localStorage.getItem(FILTERS_KEY) ?? '{}') }

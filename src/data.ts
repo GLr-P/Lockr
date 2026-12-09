@@ -231,7 +231,7 @@ export interface Filters {
   minTier: number // rank tiers 0-11; badge = tier * 10 + subrank
   maxTier: number
 }
-export const defaultFilters: Filters = { window: 'hero', mode: 'all', minTier: 0, maxTier: 11 }
+export const defaultFilters: Filters = { window: 'hero', mode: 'all', minTier: 8, maxTier: 11 } // Oracle+
 
 const DAY = 86400
 export function filterParams(f: Filters, assets: Assets, heroId = 0): Params {

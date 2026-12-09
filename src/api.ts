@@ -73,6 +73,22 @@ export function get<T>(path: string, params: Params = {}): Promise<T> {
   return p as Promise<T>
 }
 
+/** GET a large response (match samples) and keep only the reduced result: memory + this tab's storage, an hour. */
+export function getReduced<T, R>(path: string, params: Params, reduce: (raw: T) => R): Promise<R> {
+  const url = BASE + path + queryString(params) + '#reduced'
+  const cached = inMemory.get(url)
+  if (cached) return cached as Promise<R>
+  const stored = readStored(url)
+  const p = stored !== undefined ? Promise.resolve(stored) : fetchWithRetry(url.slice(0, -8)).then((raw) => {
+    const out = reduce(raw as T)
+    writeStored(url, out)
+    return out
+  })
+  p.catch(() => inMemory.delete(url))
+  inMemory.set(url, p)
+  return p as Promise<R>
+}
+
 /** POST JSON (match uploads). Not cached; retried on 429/5xx a few times. */
 export async function post(path: string, body: unknown): Promise<unknown> {
   for (let attempt = 0; ; attempt++) {

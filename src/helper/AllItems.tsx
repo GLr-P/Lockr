@@ -44,7 +44,7 @@ export function AllItems({ assets, ctx, rated, onOpen }: { assets: Assets; ctx: 
   const [slot, setSlot] = useState<'any' | Item['slot']>('any')
   const [phase, setPhase] = useState<number>(-1)
   const [sort, setSort] = useState<SortKey>('score')
-  const key = [ctx.heroId, ctx.source, JSON.stringify(ctx.filters), JSON.stringify(ctx.style)].join('|')
+  const key = [ctx.heroId, ctx.source, JSON.stringify(ctx.filters)].join('|')
   const data = useLoad(() => heroItems(ctx), [key])
 
   const rows = useMemo<Row[]>(() => {

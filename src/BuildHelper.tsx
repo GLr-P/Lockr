@@ -9,29 +9,25 @@ import {
   authors,
   buildAbilityOrder,
   buildDetails,
-  buildStyle,
   buildUse,
   heroItems,
   itemFlow,
   itemsVsEnemies,
   itemTiming,
   LANGUAGES,
-  makeStyle,
   PHASES,
-  STYLE_LABEL,
-  styleOptions,
   type AbilitySeq,
   type BuildUse,
   type Ctx,
   type Flow,
   type PublishedBuild,
   type Source,
-  type StyleId,
   refStats,
 } from './helperData'
 import { AllItems } from './helper/AllItems'
 import { AbilityGrid, BuildSheet, ItemsByStage, loadSheet, PHASE_PART, placeItem, sheetItems, sheetKey, suggestedSheet, type Sheet } from './helper/BuildSheet'
-import { autoBuild, fitClock } from './helper/sheet'
+import { autoBuild, situationalByPhase } from './helper/sheet'
+import { gameSample, itemsByWorth, itemsStyle, soulClock, STYLE_HINT, STYLE_LABEL, styleAbilities, styleInputs, styleShares, worthInputs, type StyleId } from './helper/engine'
 import { clearShared, sharedFor } from './helper/shareBuild'
 import { Movers } from './helper/Movers'
 import { AbilityIcons, Card, ItemIcon, ItemInfoBox, ItemRowBtn, rate, ScoreBadge, topAbilityOrders, WEIGHTS, type Rated, type RatedSet } from './helper/shared'
@@ -57,14 +53,14 @@ const SECTIONS = [
   ['stages', 'Items by stage'],
 ] as const
 
-const styleOf = (b: PublishedBuild, assets: Assets) => buildStyle(b.hero_build.details.mod_categories.flatMap((c) => c.mods.map((m) => m.ability_id)), assets)
+const styleOf = (b: PublishedBuild, assets: Assets) => itemsStyle(b.hero_build.details.mod_categories.flatMap((c) => c.mods.map((m) => m.ability_id)), assets)
 
 export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]; setEnemies: (ids: number[]) => void }) {
   const { assets, enemies, setEnemies } = props
   const base = props.ctx
   const hero = assets.heroById.get(base.heroId)!
   const [open, setOpen] = useState(0) // item in the detail panel
-  const weights = useWeights('lockr:score-weights', WEIGHTS)
+  const weights = useWeights('lockr:score-weights2', WEIGHTS)
   const [styleId, setStyleState] = useState<StyleId>(() => (localStorage.getItem('lockr:style') as StyleId) || 'any')
   const setStyle = (s: StyleId) => (localStorage.setItem('lockr:style', s), setStyleState(s))
   const [custom, setCustomState] = useState<Sheet | null>(() => loadSheet(base.heroId))
@@ -73,33 +69,41 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
   useEffect(() => setCustomState(loadSheet(base.heroId)), [base.heroId])
   const setCustom = (s: Sheet | null) => (s ? localStorage.setItem(sheetKey(base.heroId), JSON.stringify(s)) : localStorage.removeItem(sheetKey(base.heroId)), setCustomState(s))
 
-  // playstyles this hero is really played with (from all its games in this data)
-  const baseKey = [base.heroId, base.source, JSON.stringify(base.filters)].join('|')
-  const all = useLoad(() => heroItems(base), [baseKey])
-  const options = useMemo(() => (all.data ? styleOptions(all.data.rows, all.data.games, assets) : []), [all.data, assets])
-  const style = makeStyle(styleId, options)
-  const ctx: Ctx = { ...base, style }
-  const key = baseKey + '|' + JSON.stringify(style)
-
+  // whose games, and the soul clock (Oracle+ average souls by minute) that sets the phases and budgets
+  const ctx: Ctx = base
+  const key = [base.heroId, base.source, JSON.stringify(base.filters)].join('|')
+  const all = useLoad(() => heroItems(base), [key])
+  const clockQ = useLoad(() => soulClock(assets, base.filters, base.heroId), [base.heroId + JSON.stringify(base.filters)])
+  const worth = useLoad(() => itemsByWorth(ctx), [key])
   const flow = useLoad(() => itemFlow(ctx), [key])
+  const sample = useLoad(() => gameSample(ctx, assets).catch(() => []), [key])
   const vs = useLoad(() => (enemies.length ? itemsVsEnemies(ctx) : Promise.resolve(null)), [key, enemies.length > 0])
-  const wpa = useLoad(
-    () => (ctx.source === 'ranks' && !style ? wpaStats({ assets, filters: ctx.filters, heroId: ctx.heroId, have: [], enemy: 0 }).catch(() => []) : Promise.resolve([])),
-    [key],
-  )
-  const abil = useLoad(() => abilitySeqs(ctx).catch(() => [] as AbilitySeq[]), [key])
+  const wpa = useLoad(() => (ctx.source === 'ranks' ? wpaStats({ assets, filters: ctx.filters, heroId: ctx.heroId, have: [], enemy: 0 }).catch(() => []) : Promise.resolve([])), [key])
+  const abilAll = useLoad(() => abilitySeqs(ctx).catch(() => [] as AbilitySeq[]), [key])
   const timing = useLoad(() => itemTiming(ctx).catch(() => []), [key])
 
-  // pros and high ranks on this hero, for the Score (same time window, whatever the data source)
+  // playstyles from where each sample game's souls went
+  const shares = useMemo(() => styleShares(sample.data ?? [], assets), [sample.data, assets])
+  const style: StyleId = styleId !== 'any' && shares.some((x) => x.id === styleId) ? styleId : 'any'
+  const styleShare = shares.find((x) => x.id === style)
+  const abilData = useMemo(() => (style === 'any' ? abilAll.data : styleAbilities(sample.data ?? [], style, assets)), [style, abilAll.data, sample.data, assets])
+  const abil = { data: abilData }
+
+  // pros and Oracle+ on this hero, for the Score (same time window, whatever the data source)
   const ref = useLoad(() => refStats(assets, base.filters, base.heroId).catch(() => null), [base.heroId + JSON.stringify(base.filters)])
+  const inputs = useMemo(() => {
+    if (!worth.data || !clockQ.data || !all.data) return null
+    const allIn = worthInputs(worth.data, clockQ.data, all.data.games, all.data.games ? all.data.wins / all.data.games : 0.5)
+    return styleInputs(allIn, sample.data ?? [], style, assets, clockQ.data)
+  }, [worth.data, clockQ.data, all.data, sample.data, style, assets])
   const rated = useMemo(
-    () => (flow.data ? rate(flow.data, assets, enemies, vs.data, wpa.data ?? [], weights.w, ctx.source, ref.data ?? null) : null),
-    [flow.data, assets, enemies, vs.data, wpa.data, weights.w, ctx.source, ref.data],
+    () => (inputs ? rate(inputs, assets, enemies, vs.data, style === 'any' ? (wpa.data ?? []) : [], weights.w, ctx.source, ref.data ?? null) : null),
+    [inputs, assets, enemies, vs.data, wpa.data, weights.w, ctx.source, ref.data, style],
   )
-  const buyTime = useMemo(() => new Map((all.data?.rows ?? []).map((r) => [r.item_id, r.avg_buy_time_s ?? 0])), [all.data])
-  const soulClock = useMemo(() => (rated ? fitClock(rated, buyTime) : null), [rated, buyTime])
-  const auto = useMemo(() => (rated && soulClock ? autoBuild(rated, assets, hero, soulClock, ctx.source !== 'ranks', flow.data?.baseline.avg_net_worth ?? 0) : null), [rated, soulClock, assets, hero, ctx.source, flow.data])
-  const sheet: Sheet | null = useMemo(() => custom ?? (auto && rated ? suggestedSheet(auto.steps, rated) : null), [custom, auto, rated])
+  const soulClockV = clockQ.data ?? null
+  const auto = useMemo(() => (rated && soulClockV ? autoBuild(rated, assets, hero, soulClockV, ctx.source !== 'ranks') : null), [rated, soulClockV, assets, hero, ctx.source])
+  const situ = useMemo(() => (rated && auto ? situationalByPhase(rated, assets, new Set([...auto.steps.lane, ...auto.steps.early, ...auto.steps.mid, ...auto.steps.late])) : null), [rated, auto, assets])
+  const sheet: Sheet | null = useMemo(() => custom ?? (auto && rated && situ ? suggestedSheet(auto.steps, rated, situ) : null), [custom, auto, rated, situ])
   const taken = useMemo(() => new Set(sheet ? sheetItems(sheet) : []), [sheet])
   const inSheet = (id: number) => taken.has(id)
   /** Adds an item as an option in the section for its game stage (or the last section if that one was removed). */
@@ -133,14 +137,16 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
       <div className="stylepick">
         <span className="dplabel">Playstyle</span>
         <Seg
-          value={style ? styleId : 'any'}
+          value={style}
           onChange={setStyle}
-          options={[['any', 'Any'] as [StyleId, string], ...options.map((o) => [o.id, STYLE_LABEL[o.id]] as [StyleId, string])]}
+          options={[['any', 'Any'] as [StyleId, string], ...shares.map((o) => [o.id, `${STYLE_LABEL[o.id]} ${pct(o.share, 0)}`] as [StyleId, string])]}
         />
         <span className="muted small">
-          {style
-            ? `Only games where the player bought ${style.include.map((id) => assets.itemById.get(id)?.name).join(', ')}${style.exclude.length ? ` and not ${style.exclude.map((id) => assets.itemById.get(id)?.name).join(' or ')}` : ''}, so other playstyles don't mix in.`
-            : 'All games. Pick a playstyle to see only games played that way.'}
+          {!sample.data
+            ? 'Sorting recent games into playstyles…'
+            : style === 'any'
+              ? `All games. Playstyles come from where each of ${sample.data.length} recent games' souls went, not from one key item.`
+              : `${STYLE_HINT[style]} ${styleShare ? `${styleShare.games} of ${sample.data.length} recent games, ${pct(styleShare.wr)} win.` : ''} Item numbers are from these games, blended with all games for items seen only a few times.`}
         </span>
       </div>
 
@@ -151,8 +157,8 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
       )}
       {b && b.matches === 0 && (
         <p className="warn small">
-          No games in this data{style ? ' with this playstyle' : ''}.{' '}
-          {style ? (
+          No games in this data.{' '}
+          {false ? (
             <button className="link" onClick={() => setStyle('any')}>Show all playstyles</button>
           ) : (
             'Try a longer time window or wider data.'
@@ -162,7 +168,7 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
       {b && b.matches > 0 && (
         <div className="cards">
           <Card label="Games" value={compact(b.matches)} sub={`${compact(b.players)} players · ${SOURCE_LABEL[ctx.source]}`} />
-          <Card label="Win rate" value={pct(b.wins / b.matches)} sub={hero.name + (style ? ` · ${STYLE_LABEL[style.id].toLowerCase()}` : '')} />
+          <Card label="Win rate" value={pct(b.wins / b.matches)} sub={hero.name + (style !== 'any' && styleShare ? ` · ${STYLE_LABEL[style].toLowerCase()} ${pct(styleShare.wr)}` : '')} />
           <Card label="KDA" value={((b.total_kills + b.total_assists) / Math.max(1, b.total_deaths)).toFixed(2)} />
           <Card label="Game length" value={clock(b.avg_duration_s)} sub={`${compact(b.avg_net_worth)} souls at the end`} />
         </div>
@@ -210,10 +216,11 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
           ctx={ctx}
           hero={hero}
           rated={rated}
-          clock={soulClock}
+          clock={soulClockV}
           sheet={sheet}
           custom={!!custom}
           spike={auto?.spike ?? null}
+          spikes={auto?.spikes ?? []}
           setSheet={setCustom}
           enemies={enemies}
           onOpen={onOpen}
@@ -262,7 +269,7 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
         title="Builds to import"
         sub={ctx.source === 'pros' ? 'In-game builds the pros played.' : 'In-game builds people actually play and win with. Pick “Pros” at the top for builds the pros play.'}
       >
-        <PlayerBuilds assets={assets} ctx={base} rated={rated} baseWr={b ? b.wins / b.matches : 0.5} onOpen={onOpen} style={style ? styleId : 'any'} />
+        <PlayerBuilds assets={assets} ctx={base} rated={rated} baseWr={b ? b.wins / b.matches : 0.5} onOpen={onOpen} style={style} />
       </Section>
 
 

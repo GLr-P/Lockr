@@ -1,6 +1,7 @@
 // Shared pieces of the Build helper: item scoring and small item/ability widgets.
 import type { Assets, Item } from '../data'
-import { PHASES, type AbilitySeq, type Flow, type RefMap, type Source, type VsRow } from '../helperData'
+import { PHASES, type AbilitySeq, type RefMap, type Source, type VsRow } from '../helperData'
+import type { Inputs } from './engine'
 import { refValue, SCORE_PARTS, scoreClass, scoreItems, type ScoreKey, type ScoreWeights } from '../score'
 import { maxOrder } from '../players'
 import { compact, pct, signedPct, wilson } from '../stats'
@@ -8,7 +9,7 @@ import { compact, pct, signedPct, wilson } from '../stats'
 export const WEIGHTS = SCORE_PARTS
 export type Key = ScoreKey
 
-const CORE_PER_PHASE = [5, 4, 4, 4]
+const CORE_PER_PHASE = [5, 4, 3, 4]
 const SHRINK = 80 // games: small samples are pulled toward "no effect"
 
 export interface Rated {
@@ -33,7 +34,7 @@ export interface Rated {
 /* ---------- scoring ---------- */
 
 export function rate(
-  flow: Flow,
+  input: Inputs,
   assets: Assets,
   enemies: number[],
   vs: { items: VsRow[]; hero: Map<number, number> } | null,
@@ -42,28 +43,27 @@ export function rate(
   source: Source,
   ref: { pros: RefMap; high: RefMap } | null = null,
 ) {
-  const reached = flow.reached_per_column
-  const colWr = reached.map((n, i) => (n ? flow.reached_wins_per_column[i] / n : 0.5))
-  const baseWr = flow.baseline.matches ? flow.baseline.wins / flow.baseline.matches : 0.5
+  const colWr = input.phaseWr
+  const baseWr = input.baseWr
+  const games = input.games || 1
   const wpaBy = new Map(wpa.map((x) => [x.item_id, x.wpa]))
 
-  const byItem = new Map<number, typeof flow.nodes>()
-  for (const n of flow.nodes) if (assets.itemById.has(n.item_id)) byItem.set(n.item_id, [...(byItem.get(n.item_id) ?? []), n])
-
-  const list: Omit<Rated, 'score' | 'points' | 'parts'>[] = []
-  for (const [id, nodes] of byItem) {
-    const main = nodes.reduce((a, b) => (b.matches > a.matches ? b : a))
-    const c = main.column
-    const raw = main.adjusted_win_rate - colWr[c]
-    const [lo, hi] = wilson(main.wins, main.matches)
+  const list: (Omit<Rated, 'score' | 'points' | 'parts'> & { sureLo: number | null })[] = []
+  for (const it of input.items) {
+    const item = assets.itemById.get(it.id)
+    if (!item || !it.phases.length) continue
+    const main = it.phases.reduce((a, b) => (b.matches > a.matches ? b : a))
+    const raw = (main.wins - main.expected) / main.matches
+    const expWr = main.expected / main.matches
+    const [lo, hi] = wilson(Math.round(main.wins), Math.max(1, Math.round(main.matches)))
+    const all = it.phases.reduce((a, n) => ({ w: a.w + n.wins, m: a.m + n.matches, e: a.e + n.expected }), { w: 0, m: 0, e: 0 })
+    const itemDelta = all.m ? all.w / all.m - baseWr : 0
     let vsLift: number | null = null
     const vsEach = new Map<number, number>()
-    const all = nodes.reduce((a, n) => ({ w: a.w + n.wins, m: a.m + n.matches }), { w: 0, m: 0 })
-    const itemDelta = all.m ? all.w / all.m - baseWr : 0
     if (enemies.length && vs) {
       let sum = 0
       for (const e of enemies) {
-        const row = vs.items.find((r) => r.item_id === id && r.bucket === e)
+        const row = vs.items.find((r) => r.item_id === it.id && r.bucket === e)
         if (!row) continue
         const lift = (row.wins / row.matches - (vs.hero.get(e) ?? baseWr) - itemDelta) * (row.matches / (row.matches + SHRINK))
         vsEach.set(e, lift)
@@ -71,58 +71,58 @@ export function rate(
       }
       vsLift = sum / enemies.length
     }
+    const [alo] = all.m ? wilson(Math.round(all.w), Math.max(1, Math.round(all.m))) : [0]
     list.push({
-      item: assets.itemById.get(id)!,
-      phase: c,
+      item,
+      phase: main.phase,
       matches: main.matches,
       wins: main.wins,
-      pick: reached[c] ? main.matches / reached[c] : 0,
+      pick: main.matches / games,
       lift: raw * (main.matches / (main.matches + SHRINK)),
-      sure: lo > colWr[c] ? 1 : hi < colWr[c] ? -1 : 0,
-      soulsAtBuy: main.avg_net_worth_at_buy,
-      wpa: wpaBy.get(id) ?? null,
+      sure: lo > expWr ? 1 : hi < expWr ? -1 : 0,
+      soulsAtBuy: main.souls / main.matches,
+      wpa: wpaBy.get(it.id) ?? null,
       vs: vsLift,
       vsEach,
-      byPhase: nodes
-        .map((n) => ({ phase: n.column, matches: n.matches, pick: reached[n.column] ? n.matches / reached[n.column] : 0, wr: n.wins / n.matches }))
-        .sort((a, b) => a.phase - b.phase),
+      byPhase: it.phases.map((n) => ({ phase: n.phase, matches: n.matches, pick: n.matches / games, wr: n.wins / n.matches })),
       delta: itemDelta * (all.m / (all.m + SHRINK)),
+      // proven: the low end of the win rate range minus what buys at the same souls win
+      sureLo: all.m ? alo - all.e / all.m : null,
     })
   }
   const scores = scoreItems(
-    list.map((r) => {
-      const all = flow.nodes.filter((n) => n.item_id === r.item.id).reduce((a, n) => ({ w: a.w + n.wins, m: a.m + n.matches }), { w: 0, m: 0 })
-      return {
-        id: r.item.id,
-        phase: r.lift,
-        delta: r.delta,
-        sure: all.m ? wilson(all.w, all.m)[0] - baseWr : null,
-        popular: Math.sqrt(r.pick),
-        pros: refValue(ref?.pros?.get(r.item.id), !!ref?.pros),
-        high: refValue(ref?.high?.get(r.item.id), !!ref?.high),
-        fair: r.wpa,
-        vs: enemies.length ? (r.vs ?? 0) : null,
-      }
-    }),
+    list.map((r) => ({
+      id: r.item.id,
+      phase: r.lift,
+      delta: r.delta,
+      sure: r.sureLo,
+      popular: Math.sqrt(r.pick),
+      pros: refValue(ref?.pros?.get(r.item.id), !!ref?.pros),
+      high: refValue(ref?.high?.get(r.item.id), !!ref?.high),
+      fair: r.wpa,
+      vs: enemies.length ? (r.vs ?? 0) : null,
+    })),
     w,
   )
-  const items: Rated[] = list.map((r) => {
+  const items: Rated[] = list.map(({ sureLo: _, ...r }) => {
     const sc = scores.get(r.item.id)!
     return { ...r, score: sc.rating, points: sc.points, parts: sc.parts }
   })
 
-  const minPick = source === 'ranks' ? 0.05 : 0.1
+  const minN = source === 'ranks' ? MIN_GAMES.ranks : MIN_GAMES.few
   const phases = PHASES.map((ph, c) => {
     const here = items.filter((r) => r.phase === c).sort((a, b) => b.score - a.score)
     const core = here
-      .filter((r) => r.pick >= minPick)
+      .filter((r) => r.matches >= minN)
       .slice(0, CORE_PER_PHASE[c])
       .sort((a, b) => a.soulsAtBuy - b.soulsAtBuy) // in the order players usually buy them
-    return { ...ph, core, options: here.filter((r) => !core.includes(r)).slice(0, 6), wr: colWr[c], reached: reached[c] }
+    return { ...ph, core, options: here.filter((r) => !core.includes(r)).slice(0, 6), wr: colWr[c], reached: games }
   })
-  const counters = enemies.length ? items.filter((r) => r.vs !== null && r.vs > 0.003 && r.pick >= 0.03).sort((a, b) => b.vs! - a.vs!).slice(0, 8) : []
+  const counters = enemies.length ? items.filter((r) => r.vs !== null && r.vs > 0.003 && r.matches >= minN).sort((a, b) => b.vs! - a.vs!).slice(0, 8) : []
   return { items, byId: new Map(items.map((r) => [r.item.id, r])), phases, counters, baseWr }
 }
+/** Games an item needs before it's suggested as core (a sample, not a popularity bar). */
+export const MIN_GAMES = { ranks: 150, few: 8 }
 export type RatedSet = ReturnType<typeof rate>
 
 export function topAbilityOrders(seqs: AbilitySeq[]) {

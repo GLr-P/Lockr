@@ -6,6 +6,8 @@ import type { Source } from './helperData'
 
 const PRESETS = [
   { id: 'all', label: 'Everyone', sub: 'all ranks', min: 0, max: 11 },
+  { id: 'oracle', label: 'Oracle+', sub: 'Oracle and up (default)', min: 8, max: 11 },
+  { id: 'phantom', label: 'Phantom+', sub: 'Phantom and up', min: 9, max: 11 },
   { id: 'high', label: 'Ascendant+', sub: 'Ascendant & Eternus', min: 10, max: 11 },
   { id: 'top', label: 'Eternus', sub: 'highest rank only', min: 11, max: 11 },
 ] as const
