@@ -26,11 +26,11 @@ import {
 } from './helperData'
 import { AllItems } from './helper/AllItems'
 import { AbilityGrid, BuildSheet, ItemsByStage, loadSheet, PHASE_PART, placeItem, sheetItems, sheetKey, suggestedSheet, type Sheet } from './helper/BuildSheet'
-import { autoBuild, situationalByPhase } from './helper/sheet'
-import { gameSample, itemsByWorth, itemsStyle, soulClock, STYLE_HINT, STYLE_LABEL, styleAbilities, styleInputs, styleShares, worthInputs, type StyleId } from './helper/engine'
+import { autoBuild, situationalByPhase, spikeRoutes, type Route } from './helper/sheet'
+import { buyWindows, gameSample, openingFrom, styleGames, itemsByWorth, itemsStyle, soulClock, STYLE_HINT, STYLE_LABEL, styleAbilities, styleInputs, styleShares, worthInputs, type StyleId } from './helper/engine'
 import { clearShared, sharedFor } from './helper/shareBuild'
 import { Movers } from './helper/Movers'
-import { AbilityIcons, Card, ItemIcon, ItemInfoBox, ItemRowBtn, rate, ScoreBadge, topAbilityOrders, WEIGHTS, type Rated, type RatedSet } from './helper/shared'
+import { AbilityIcons, Card, ItemIcon, ItemInfoBox, ItemRowBtn, MIN_GAMES, rate, ScoreBadge, topAbilityOrders, WEIGHTS, type Rated, type RatedSet } from './helper/shared'
 import { Spikes } from './helper/Spikes'
 import { knownPlayer, loadScene } from './known'
 import { leaderboardStatus } from './players'
@@ -91,19 +91,34 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
 
   // pros and Oracle+ on this hero, for the Score (same time window, whatever the data source)
   const ref = useLoad(() => refStats(assets, base.filters, base.heroId).catch(() => null), [base.heroId + JSON.stringify(base.filters)])
-  const inputs = useMemo(() => {
-    if (!worth.data || !clockQ.data || !all.data) return null
-    const allIn = worthInputs(worth.data, clockQ.data, all.data.games, all.data.games ? all.data.wins / all.data.games : 0.5)
-    return styleInputs(allIn, sample.data ?? [], style, assets, clockQ.data)
-  }, [worth.data, clockQ.data, all.data, sample.data, style, assets])
+  const allIn = useMemo(
+    () => (worth.data && clockQ.data && all.data ? worthInputs(worth.data, clockQ.data, all.data.games, all.data.games ? all.data.wins / all.data.games : 0.5) : null),
+    [worth.data, clockQ.data, all.data],
+  )
+  const inputs = useMemo(() => (allIn && clockQ.data ? styleInputs(allIn, sample.data ?? [], style, assets, clockQ.data) : null), [allIn, clockQ.data, sample.data, style, assets])
   const rated = useMemo(
     () => (inputs ? rate(inputs, assets, enemies, vs.data, style === 'any' ? (wpa.data ?? []) : [], weights.w, ctx.source, ref.data ?? null) : null),
     [inputs, assets, enemies, vs.data, wpa.data, weights.w, ctx.source, ref.data, style],
   )
+  // the lane comes before a playstyle is chosen: its opening and paths use every game
+  const ratedAll = useMemo(
+    () => (style === 'any' ? rated : allIn ? rate(allIn, assets, enemies, vs.data, wpa.data ?? [], weights.w, ctx.source, ref.data ?? null) : null),
+    [style, rated, allIn, assets, enemies, vs.data, wpa.data, weights.w, ctx.source, ref.data],
+  )
   const soulClockV = clockQ.data ?? null
-  const auto = useMemo(() => (rated && soulClockV ? autoBuild(rated, assets, hero, soulClockV, ctx.source !== 'ranks', style === 'spirit' ? 'spirit' : style === 'gun' ? 'weapon' : undefined) : null), [rated, soulClockV, assets, hero, ctx.source, style])
+  // the lane opening and buy-time ranges from the real buy order of this playstyle's games
+  const styleG = useMemo(() => styleGames(sample.data ?? [], style, assets), [sample.data, style, assets])
+  const opening = useMemo(() => openingFrom(sample.data ?? []), [sample.data])
+  const windows = useMemo(() => buyWindows(styleG), [styleG])
+  const openIds = useMemo(() => opening.map((p) => p.choices[0].id), [opening])
+  const auto = useMemo(() => (rated && soulClockV ? autoBuild(rated, assets, hero, soulClockV, ctx.source !== 'ranks', style === 'spirit' ? 'spirit' : style === 'gun' ? 'weapon' : undefined, openIds) : null), [rated, soulClockV, assets, hero, ctx.source, style, openIds])
+  const routes = useMemo((): Route[][] => {
+    if (!ratedAll || !soulClockV || !openIds.length) return []
+    const minN = ctx.source !== 'ranks' ? MIN_GAMES.few : MIN_GAMES.ranks
+    return (['weapon', 'spirit', 'vitality'] as const).map((sl) => spikeRoutes(sl, openIds, ratedAll, assets, soulClockV, minN))
+  }, [ratedAll, soulClockV, openIds, assets, ctx.source])
   const situ = useMemo(() => (rated && auto ? situationalByPhase(rated, assets, new Set([...auto.steps.lane, ...auto.steps.early, ...auto.steps.mid, ...auto.steps.late])) : null), [rated, auto, assets])
-  if (import.meta.env.DEV) (window as unknown as { __lockr: unknown }).__lockr = { rated, auto, inputs, clock: clockQ.data }
+  if (import.meta.env.DEV) (window as unknown as { __lockr: unknown }).__lockr = { rated, auto, inputs, clock: clockQ.data, games: sample.data, assets, style }
   const sheet: Sheet | null = useMemo(() => custom ?? (auto && rated && situ ? suggestedSheet(auto.steps, rated, situ) : null), [custom, auto, rated, situ])
   const taken = useMemo(() => new Set(sheet ? sheetItems(sheet) : []), [sheet])
   const inSheet = (id: number) => taken.has(id)
@@ -222,6 +237,9 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
           custom={!!custom}
           spike={auto?.spike ?? null}
           spikes={auto?.spikes ?? []}
+          opening={opening}
+          routes={routes}
+          windows={windows}
           setSheet={setCustom}
           enemies={enemies}
           onOpen={onOpen}

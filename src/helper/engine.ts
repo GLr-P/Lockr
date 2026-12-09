@@ -317,3 +317,74 @@ export function itemsStyle(ids: number[], assets: Assets): Exclude<StyleId, 'any
 }
 
 export type { Item }
+
+/** The sample games of one playstyle (all games when the style has too few). */
+export function styleGames(games: Game[], style: StyleId, assets: Assets, min = 120): Game[] {
+  if (style === 'any') return games
+  const mine = games.filter((g) => classify(g, assets).style === style)
+  return mine.length >= min ? mine : games
+}
+
+/** When players buy each item: the middle half of buy times, in minutes (25th to 75th percentile). */
+export interface BuyWindow {
+  lo: number
+  hi: number
+  n: number
+}
+export function buyWindows(games: Game[]): Map<number, BuyWindow> {
+  const times = new Map<number, number[]>()
+  for (const g of games)
+    for (const b of g.buys) {
+      const t = times.get(b.id) ?? []
+      t.push(b.t / 60)
+      times.set(b.id, t)
+    }
+  const out = new Map<number, BuyWindow>()
+  for (const [id, t] of times) {
+    if (t.length < 10) continue
+    t.sort((a, b) => a - b)
+    out.set(id, { lo: t[Math.floor(t.length * 0.25)], hi: t[Math.floor(t.length * 0.75)], n: t.length })
+  }
+  return out
+}
+
+/** One buy position of the opening (1st, 2nd, 3rd item) and the items players pick there, best first. */
+export interface OpeningPick {
+  pos: number
+  choices: { id: number; share: number; wins: number; matches: number; wr: number }[]
+}
+/**
+ * The lane opening from real buy order: for each of the first three buys, the items players actually start with
+ * (at least 5% of them), ranked by win rate pulled toward the average (so small samples don't jump ahead) with a small
+ * nudge for common picks. An item picked for an earlier buy isn't offered again as the main pick.
+ */
+export function openingFrom(games: Game[], positions = 3): OpeningPick[] {
+  if (games.length < 60) return []
+  const base = games.filter((g) => g.win).length / games.length
+  const K = 40
+  const chosen: number[] = []
+  const out: OpeningPick[] = []
+  for (let pos = 0; pos < positions; pos++) {
+    const c = new Map<number, { w: number; m: number }>()
+    let total = 0
+    for (const g of games) {
+      const b = g.buys[pos]
+      if (!b) continue
+      total++
+      const x = c.get(b.id) ?? { w: 0, m: 0 }
+      x.m++
+      if (g.win) x.w++
+      c.set(b.id, x)
+    }
+    const choices = [...c.entries()]
+      .map(([id, x]) => ({ id, share: x.m / total, wins: x.w, matches: x.m, wr: x.w / x.m, v: (x.w + base * K) / (x.m + K) + 0.2 * (x.m / total) }))
+      .filter((x) => x.share >= 0.05 && x.matches >= 20 && !chosen.includes(x.id))
+      .sort((a, b) => b.v - a.v)
+      .slice(0, 3)
+      .map(({ v: _v, ...x }) => x)
+    if (!choices.length) break
+    chosen.push(choices[0].id)
+    out.push({ pos: pos + 1, choices })
+  }
+  return out
+}

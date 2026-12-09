@@ -7,7 +7,8 @@ import type { Assets, Hero, Item } from '../data'
 import type { Ctx } from '../helperData'
 import { compact, pct } from '../stats'
 import { NextItems, SLOT_INFO } from './Designer'
-import { nextPaths, ownership, paid, situational, situWhy, SLOTS, SPIKE_AT, type Clock, type Group, type SheetSteps, type SituPick, type SpikePlan } from './sheet'
+import { nextPaths, ownership, paid, situational, situWhy, SLOTS, SPIKE_AT, type Clock, type Group, type SheetSteps, type SituPick, type SpikePlan, type Route } from './sheet'
+import type { BuyWindow, OpeningPick } from './engine'
 import { shareLink } from './shareBuild'
 import { itemDesc, ScoreBadge, tip, type Rated, type RatedSet } from './shared'
 
@@ -153,13 +154,16 @@ export function BuildSheet(props: {
   custom: boolean
   spike: SpikePlan | null
   spikes: SpikePlan[]
+  opening: OpeningPick[]
+  routes: Route[][]
+  windows: Map<number, BuyWindow>
   setSheet: (s: Sheet | null) => void
   enemies: number[]
   onOpen: (id: number) => void
   abilities: React.ReactNode
   endSouls: number
 }) {
-  const { assets, ctx, hero, rated, clock, sheet, custom, spike, spikes: spikeAlts, setSheet, enemies, onOpen, abilities, endSouls } = props
+  const { assets, ctx, hero, rated, clock, sheet, custom, spike, spikes: spikeAlts, opening, routes, windows, setSheet, enemies, onOpen, abilities, endSouls } = props
   const [adding, setAdding] = useState<{ part: string; where: Where } | null>(null)
   const [copied, setCopied] = useState(false)
   const [linked, setLinked] = useState(false)
@@ -288,10 +292,12 @@ export function BuildSheet(props: {
                 </button>
               </span>
             </div>
+            {p.id === 'lane' && <LaneGuide assets={assets} opening={opening} routes={routes} rated={rated} onOpen={onOpen} />}
             <div className="sheetitems">
               {mine.map((t, i) => (
                 <SheetCard
                   key={t.id}
+                  win={windows.get(t.id)}
                   t={t}
                   r={rated.byId.get(t.id)}
                   assets={assets}
@@ -425,6 +431,7 @@ function MoveSelect({ parts, here, onPlace }: { parts: { id: string; name: strin
 
 function SheetCard(props: {
   t: Moment
+  win?: BuyWindow
   r?: Rated
   assets: Assets
   onOpen: (id: number) => void
@@ -434,7 +441,7 @@ function SheetCard(props: {
   here: { part: string; where: Where }
   onPlace: (part: string, where: Where) => void
 }) {
-  const { t, r, assets, onOpen, onRemove, onMove, parts, here, onPlace } = props
+  const { t, win, r, assets, onOpen, onRemove, onMove, parts, here, onPlace } = props
   const it = assets.itemById.get(t.id)!
   const into = t.consumedBy ? assets.itemById.get(t.consumedBy)?.name : undefined
   return (
@@ -451,7 +458,10 @@ function SheetCard(props: {
             <span className={r.sure > 0 ? 'good' : r.sure < 0 ? 'bad' : ''}>{pct(r.wins / r.matches, 0)}</span>
           </>
         )}{' '}
-        · {Math.round(t.minute)}m
+        {' · '}
+        <span title={win ? `Half of these players buy it between ${Math.round(win.lo)} and ${Math.round(win.hi)} min (${win.n} buys)` : 'When this build gets it on an average soul curve'}>
+          {win ? `${Math.round(win.lo)}–${Math.round(win.hi)}m` : `~${Math.round(t.minute)}m`}
+        </span>
       </small>
       {t.upgradesFrom.length > 0 && <small className="tag up">from {t.upgradesFrom.map((c) => assets.itemById.get(c)?.name).join(' + ')}</small>}
       {into && <small className="tag up">→ {into}</small>}
@@ -848,6 +858,67 @@ function NextPaths({ assets, hero, rated, clock, sheet, few, onOpen }: { assets:
           </div>
         ))}
       </div>
+    </div>
+  )
+}
+
+/** The lane as players really play it: an opening of three buys (with the common alternatives), then a choice of paths. */
+function LaneGuide({ assets, opening, routes, rated, onOpen }: { assets: Assets; opening: OpeningPick[]; routes: Route[][]; rated: RatedSet; onOpen: (id: number) => void }) {
+  if (!opening.length) return null
+  const icon = (id: number) => {
+    const it = assets.itemById.get(id)
+    return it ? <img key={id} src={it.icon} alt={it.name} title={it.name} onClick={() => onOpen(id)} /> : null
+  }
+  const PATH: Record<string, string> = { weapon: 'Gun spike', spirit: 'Spirit spike', vitality: 'Vitality spike' }
+  return (
+    <div className="laneguide">
+      <div className="lgrow">
+        <span className="muted small lglabel">Opening</span>
+        {opening.map((p) => (
+          <div key={p.pos} className="lgcol">
+            <small className="muted">{['1st', '2nd', '3rd'][p.pos - 1]} buy</small>
+            {p.choices.map((c, i) => {
+              const it = assets.itemById.get(c.id)
+              if (!it) return null
+              return (
+                <div key={c.id} className={`lgchoice${i === 0 ? ' best' : ''}`} onClick={() => onOpen(c.id)} title={`${it.name}: ${pct(c.share, 0)} of these players buy it ${['first', 'second', 'third'][p.pos - 1]}, ${pct(c.wr, 0)} win (${c.matches} games)`}>
+                  <img src={it.icon} alt={it.name} />
+                  <span>
+                    {i > 0 && <span className="muted">or </span>}
+                    {it.name}
+                    <small className="muted">
+                      {' '}
+                      {pct(c.share, 0)} · <span className={c.wr >= rated.baseWr ? 'good' : 'bad'}>{pct(c.wr, 0)}</span>
+                    </small>
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        ))}
+      </div>
+      {routes.some((r) => r.length) && (
+        <div className="lgrow">
+          <span className="muted small lglabel">Then pick a path</span>
+          {routes.map((rs, k) =>
+            rs.length ? (
+              <div key={k} className={`lgcol path-${rs[0].slot}`}>
+                <small>
+                  <span className={`investchip chip-${rs[0].slot}`}>{PATH[rs[0].slot]}</span>
+                </small>
+                {rs.map((r) => (
+                  <div key={r.items.join()} className="lgroute" title={`${r.items.map((id) => assets.itemById.get(id)?.name).join(' + ')}: ${compact(r.cost)} more souls, spike at about ${Math.round(r.minute)} min`}>
+                    <span className="lgicons">{r.items.map(icon)}</span>
+                    <small className="muted">
+                      {r.items.map((id) => assets.itemById.get(id)?.name).join(' + ')} · {compact(r.cost)} · ~{Math.round(r.minute)}m
+                    </small>
+                  </div>
+                ))}
+              </div>
+            ) : null,
+          )}
+        </div>
+      )}
     </div>
   )
 }

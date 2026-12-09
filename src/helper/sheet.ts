@@ -154,6 +154,54 @@ export function spikeFor(slot: Slot, owned: number[], rated: RatedSet, assets: A
   }
 }
 
+/** A way to a slot's spike after the opening: the items, extra souls and when an average player gets there. */
+export interface Route {
+  slot: Slot
+  items: number[]
+  cost: number
+  minute: number
+  value: number
+}
+/**
+ * Every good way to the 4,800 spike in one slot from what's owned (for "Then pick a path"): sets of up to 3 good items,
+ * no more than 1,600 souls dearer than the cheapest. One route per lead item (the dearest in the set), so the list shows
+ * real alternatives (one tier 3, two tier 2s, ...), best first.
+ */
+export function spikeRoutes(slot: Slot, owned: number[], rated: RatedSet, assets: Assets, clock: Clock, minN: number, max = 4): Route[] {
+  if (slotSouls(owned, assets)[slot] >= SPIKE_AT) return []
+  const pool = rated.items
+    .filter((r) => r.item.slot === slot && r.phase <= 1 && r.item.tier <= 3 && r.matches >= minN && r.points >= 30 && r.pick >= 0.02 && !owned.includes(r.item.id) && !SITU_CLASSES.has(r.item.className))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 14)
+  const sets: Route[] = []
+  const n = pool.length
+  const ownedCost = spent(owned, assets)
+  for (let mask = 1; mask < 1 << n; mask++) {
+    const set: Rated[] = []
+    for (let i = 0; i < n && set.length <= 3; i++) if (mask & (1 << i)) set.push(pool[i])
+    if (set.length > 3) continue
+    const ids = set.sort((a, b) => a.item.cost - b.item.cost).map((r) => r.item.id)
+    if (slotSouls([...owned, ...ids], assets)[slot] < SPIKE_AT) continue
+    // no wasted items: dropping any one must miss the spike
+    if (ids.some((_, k) => slotSouls([...owned, ...ids.filter((__, j) => j !== k)], assets)[slot] >= SPIKE_AT)) continue
+    const cost = spent(ids, assets, owned)
+    sets.push({ slot, items: ids, cost, minute: clock.minuteAt(ownedCost + cost), value: set.reduce((a, r) => a + r.score, 0) / set.length })
+  }
+  if (!sets.length) return []
+  const cheapest = Math.min(...sets.map((x) => x.cost))
+  const out: Route[] = []
+  const dearest = (ids: number[]) => ids.reduce((a, b) => ((assets.itemById.get(b)?.cost ?? 0) > (assets.itemById.get(a)?.cost ?? 0) ? b : a))
+  for (const r of sets.filter((x) => x.cost <= cheapest + 1600).sort((a, b) => b.value - 0.0004 * b.cost - (a.value - 0.0004 * a.cost))) {
+    // real alternatives only: not mostly the same items, and each tier 3 item leads one route
+    const lead = dearest(r.items)
+    const leadT3 = (assets.itemById.get(lead)?.tier ?? 0) >= 3
+    if (out.some((o) => o.items.filter((id) => r.items.includes(id)).length >= 2 || (leadT3 && dearest(o.items) === lead))) continue
+    out.push(r)
+    if (out.length >= max) break
+  }
+  return out
+}
+
 /** Every slot's spike from what's owned, best first: earlier spikes and better items win; the build's main slot gets a nudge. */
 export function spikeOptions(owned: number[], mainSlot: Slot | null, rated: RatedSet, assets: Assets, hero: Hero, clock: Clock, minN: number, feeds?: (id: number) => boolean): SpikePlan[] {
   const plans = SLOT_NAMES.map((s) => spikeFor(s, owned, rated, assets, hero, clock, minN, feeds)).filter((p): p is SpikePlan => !!p)
@@ -181,7 +229,7 @@ export function mainSlotOf(ids: number[], assets: Assets): Slot {
  */
 export const STAPLE_PICK = 0.5
 
-export function autoBuild(rated: RatedSet, assets: Assets, hero: Hero, clock: Clock, fewPlayers: boolean, mainSlotIn?: Slot): { steps: SheetSteps; spike: SpikePlan | null; spikes: SpikePlan[] } {
+export function autoBuild(rated: RatedSet, assets: Assets, hero: Hero, clock: Clock, fewPlayers: boolean, mainSlotIn?: Slot, opening: number[] = []): { steps: SheetSteps; spike: SpikePlan | null; spikes: SpikePlan[] } {
   const minN = fewPlayers ? MIN_GAMES.few : MIN_GAMES.ranks
   const ok = (r: Rated) => r.matches >= minN && !SITU_CLASSES.has(r.item.className)
   const lux = rated.items.filter((r) => ok(r) && r.item.tier >= 3 && r.points >= 30 && r.pick >= 0.03) // rare items' win rates are mostly luck
@@ -190,10 +238,13 @@ export function autoBuild(rated: RatedSet, assets: Assets, hero: Hero, clock: Cl
 
   // 0. staples: items at least half of these players buy and that do fine (the playstyle's identity, e.g. Extra Charge →
   // Rapid Recharge on spirit Holliday). Popularity alone counts for little, but near-universal picks are no fashion.
-  const build: number[] = rated.items
-    .filter((r) => r.pick >= STAPLE_PICK && r.points >= 40 && r.item.tier <= 3 && r.matches >= minN)
-    .sort((x, y) => x.item.cost - y.item.cost)
-    .map((r) => r.item.id)
+  const build: number[] = [
+    ...opening,
+    ...rated.items
+      .filter((r) => r.pick >= STAPLE_PICK && r.points >= 40 && r.item.tier <= 3 && r.matches >= minN && !opening.includes(r.item.id))
+      .sort((x, y) => x.item.cost - y.item.cost)
+      .map((r) => r.item.id),
+  ]
 
   // 1. spike race (from the staples)
   const spikes: SpikePlan[] = []
@@ -207,8 +258,8 @@ export function autoBuild(rated: RatedSet, assets: Assets, hero: Hero, clock: Cl
     spikes.push(opts[0])
     build.push(...opts[0].items)
   }
-  // cheap first; components before their upgrades
-  const order = [...build].sort((x, y) => (assets.itemById.get(x)?.cost ?? 0) - (assets.itemById.get(y)?.cost ?? 0))
+  // the opening first, then cheap first; components before their upgrades
+  const order = build.filter((id) => !opening.includes(id)).sort((x, y) => (assets.itemById.get(x)?.cost ?? 0) - (assets.itemById.get(y)?.cost ?? 0))
   for (let i = 0; i < order.length; i++) {
     const it = assets.itemById.get(order[i])
     const j = order.findIndex((o, k) => k > i && it?.components.includes(o))
@@ -221,7 +272,7 @@ export function autoBuild(rated: RatedSet, assets: Assets, hero: Hero, clock: Cl
   const lane: number[] = []
   const early: number[] = []
   let soFar = 0
-  for (const id of order) {
+  for (const id of [...opening, ...order]) {
     soFar += paid(id, [...lane, ...early], assets)
     ;(soFar <= clock.phaseSouls[0] * 1.05 ? lane : early).push(id)
   }
