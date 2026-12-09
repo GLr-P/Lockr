@@ -74,6 +74,14 @@ async function heroStats(assets: Assets, filters: Filters, ranks: Ranks) {
   return { rows, pros, high, lanes }
 }
 
+interface Proof {
+  key: string
+  hero: { id: number; name: string; icon: string }
+  big: string
+  unit: string
+  cmp: string
+}
+
 interface Flair {
   key: string
   label: string
@@ -100,8 +108,8 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
   const [only, setOnly] = useState<string | null>(null)
   const data = useLoad(() => heroStats(assets, filters, ranks), [assets, JSON.stringify(filters), ranks])
 
-  const list = useMemo(() => {
-    if (!data.data) return []
+  const { list, proof, total } = useMemo(() => {
+    if (!data.data) return { list: [], proof: [] as Proof[], total: 0 }
     const { rows, pros, high, lanes } = data.data
     const live = rows.filter((r) => assets.heroById.has(r.hero_id) && r.matches > 0)
     const games = live.reduce((a, r) => a + r.matches, 0) / 12 || 1
@@ -189,7 +197,34 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
       for (const x of ranked) flairs.set(x.id, [...(flairs.get(x.id) ?? []), f.key])
     }
 
-    return live
+    // proof for each flair's top hero: the raw number next to the average hero
+    const avg = (k: keyof HeroRow) => live.reduce((a, r) => a + per(r, k), 0) / (live.length || 1)
+    const rowOf = (id: number) => live.find((r) => r.hero_id === id)!
+    const vs = (k: keyof HeroRow, unit: string) => (id: number) => ({ big: `${compact(per(rowOf(id), k))}`, unit, cmp: `average hero ${compact(avg(k))}` })
+    const proofOf: Record<string, (id: number) => { big: string; unit: string; cmp: string }> = {
+      pro: (id) => ({ big: pct(pro.get(id)!.pick, 0), unit: 'of pro games', cmp: `${pct(pro.get(id)!.wr)} win for pros · average hero ${pct([...pro.values()].reduce((a, x) => a + x.pick, 0) / (pro.size || 1), 0)}` }),
+      early: (id) => ({ big: `+${Math.round(lane.get(id)!.lead)}`, unit: 'souls ahead of the enemy lane at 12 min', cmp: `${compact(lane.get(id)!.n)} lanes · average hero 0` }),
+      late: (id) => ({
+        big: `+${(lateEdge(id)! * 100).toFixed(1)}%`,
+        unit: 'more wins than its lane predicts',
+        cmp: `lane ${lane.get(id)!.lead >= 0 ? '+' : ''}${Math.round(lane.get(id)!.lead)} souls at 12 min, still wins ${pct(lane.get(id)!.wr)}`,
+      }),
+      fight: (id) => ({ big: compact(per(rowOf(id), 'total_player_damage')), unit: `hero damage and ${per(rowOf(id), 'total_assists').toFixed(1)} assists a game`, cmp: `average hero ${compact(avg('total_player_damage'))} and ${avg('total_assists').toFixed(1)}` }),
+      roam: (id) => ({
+        big: (per(rowOf(id), 'total_kills') + per(rowOf(id), 'total_assists')).toFixed(1),
+        unit: `kills + assists on ${Math.round(per(rowOf(id), 'total_last_hits'))} last hits a game`,
+        cmp: `average hero ${(avg('total_kills') + avg('total_assists')).toFixed(1)} on ${Math.round(avg('total_last_hits'))}`,
+      }),
+      support: (id) => ({ big: per(rowOf(id), 'total_assists').toFixed(1), unit: `assists on ${compact(per(rowOf(id), 'total_net_worth'))} souls a game`, cmp: `average hero ${avg('total_assists').toFixed(1)} on ${compact(avg('total_net_worth'))}` }),
+      damage: vs('total_player_damage', 'hero damage a game'),
+      farm: vs('total_net_worth', 'souls a game'),
+      tank: vs('total_player_damage_taken', 'damage taken a game'),
+      objective: vs('total_boss_damage', 'objective damage a game'),
+    }
+    const proof: Proof[] = FLAIRS.filter((fl) => best.has(fl.key)).map((fl) => ({ key: fl.key, hero: assets.heroById.get(best.get(fl.key)!)!, ...proofOf[fl.key](best.get(fl.key)!) }))
+    const total = live.reduce((a, r) => a + r.matches, 0) / 12
+
+    const list = live
       .map((r) => ({
         hero: assets.heroById.get(r.hero_id)!,
         wr: r.wins / r.matches,
@@ -206,6 +241,7 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
         s: scores.get(r.hero_id)!,
       }))
       .sort((a, b) => b.s.rating - a.s.rating)
+    return { list, proof, total }
   }, [data.data, assets, ranks])
 
   const now = Date.now() / 1000
@@ -216,11 +252,7 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
       <div className="toolbar">
         <Seg value={ranks} onChange={pickRanks} options={RANKS} />
       </div>
-      <p className="muted small">
-        Ranked almost entirely by win rate (pulled toward 50% when there are few games, and how proven it is), with a little weight for how pros and Ascendant+ players do on
-        the hero. How often a hero is picked doesn't count. Flairs show what a hero stands out at; click one to show only those heroes. Uses the time window and
-        ranked/unranked choice at the top. Click a hero for its build.
-      </p>
+      {list.length > 0 && <Why list={list} proof={proof} total={total} ranks={ranks} openHero={openHero} />}
       <div className="flairbar">
         {FLAIRS.map((f) => (
           <button key={f.key} className={`flair flair-${f.key}${only === f.key ? ' on' : ''}`} title={f.hint} onClick={() => setOnly(only === f.key ? null : f.key)}>
@@ -285,5 +317,65 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
         )
       })}
     </section>
+  )
+}
+
+/** The proof panel: how the list is ranked (weights and sample), why the top hero is on top, and the numbers behind each top tag. */
+function Why({ list, proof, total, ranks, openHero }: { list: { hero: { id: number; name: string; icon: string }; wr: number; matches: number; s: { points: number } }[]; proof: Proof[]; total: number; ranks: Ranks; openHero: (id: number) => void }) {
+  const top = list[0]
+  const last = list[list.length - 1]
+  const [lo, hi] = wilson(Math.round(top.wr * top.matches), top.matches)
+  const parts = [
+    { label: 'Win rate', w: HERO_W.delta + HERO_W.sure, cls: 'wr', hint: 'each hero\'s win rate, pulled toward 50% with few games, plus how sure it is' },
+    { label: 'Pros', w: HERO_W.pros, cls: 'pro', hint: 'how pros do on the hero, and a little how often they pick it' },
+    { label: 'Ascendant+', w: ranks === 'all' ? HERO_W.high : 0, cls: 'high', hint: 'how Ascendant and Eternus players do on the hero' },
+  ]
+  const sum = parts.reduce((a, p) => a + p.w, 0)
+  const flair = (k: string) => FLAIRS.find((f) => f.key === k)!
+  return (
+    <div className="why">
+      <div className="whyhead">
+        <div className="whymethod">
+          <b>How heroes are ranked</b>
+          <div className="whybar">
+            {parts
+              .filter((p) => p.w > 0)
+              .map((p) => (
+                <span key={p.label} className={`whyseg seg-${p.cls}`} style={{ flexGrow: p.w }} title={p.hint}>
+                  {p.label} {Math.round((p.w / sum) * 100)}%
+                </span>
+              ))}
+          </div>
+          <small className="muted">
+            Popularity counts 0%. From <b>{compact(total)}</b> games in the chosen time window. Hover a hero for its numbers.
+          </small>
+        </div>
+        <button className="whytop" onClick={() => openHero(top.hero.id)}>
+          <img src={top.hero.icon} alt="" />
+          <span>
+            <small className="muted">#1 right now</small>
+            <b>{top.hero.name}</b>
+            <span className="good whybig">{pct(top.wr)}</span>
+            <small className="muted">
+              win in {compact(top.matches)} games · 95% sure it's {pct(lo)} to {pct(hi)} · last place {last.hero.name} {pct(last.wr)}
+            </small>
+          </span>
+        </button>
+      </div>
+      <div className="whygrid">
+        {proof.map((p) => (
+          <button key={p.key} className={`whycard flair-${p.key}`} onClick={() => openHero(p.hero.id)} title={flair(p.key).hint}>
+            <span className="whytag">{flair(p.key).top}</span>
+            <span className="whyhero">
+              <img src={p.hero.icon} alt="" />
+              <b>{p.hero.name}</b>
+            </span>
+            <span className="whynum">{p.big}</span>
+            <small>{p.unit}</small>
+            <small className="whycmp">{p.cmp}</small>
+          </button>
+        ))}
+      </div>
+    </div>
   )
 }

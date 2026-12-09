@@ -2748,3 +2748,37 @@ span.itemicon {
 .flair-tank { background: #2a2a2a; border-color: #555; color: #cfcfcf; }
 .flair-objective { background: #2e1a30; border-color: #643a68; color: #e09ae6; }
 .flair.small.best { font-weight: 800; text-transform: uppercase; letter-spacing: 0.02em; box-shadow: 0 0 0 1px currentColor inset; }
+
+/* tier list proof panel */
+.why { display: grid; gap: 10px; margin: 8px 0 14px; }
+.whyhead { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 10px; }
+@media (max-width: 900px) { .whyhead { grid-template-columns: 1fr; } }
+.whymethod, .whytop { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: grid; gap: 8px; align-content: start; }
+.whybar { display: flex; height: 26px; border-radius: 6px; overflow: hidden; font-size: 12px; font-weight: 700; }
+.whyseg { display: flex; align-items: center; justify-content: center; white-space: nowrap; padding: 0 6px; color: #12110f; }
+.seg-wr { background: var(--good); }
+.seg-pro { background: #f0cf73; }
+.seg-high { background: #9cc6f0; }
+.whytop { grid-template-columns: 64px 1fr; align-items: center; text-align: left; color: var(--text); cursor: pointer; }
+.whytop:hover, .whycard:hover { border-color: var(--accent); }
+.whytop img { width: 64px; height: 64px; border-radius: 12px; }
+.whytop > span { display: grid; gap: 1px; }
+.whybig { font-size: 26px; font-weight: 800; line-height: 1.1; }
+.whygrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.whycard { display: grid; gap: 3px; text-align: left; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
+.whytag { font-size: 10.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; }
+.whycard.flair-pro .whytag { color: #f0cf73; }
+.whycard.flair-early .whytag { color: #7fd8b8; }
+.whycard.flair-late .whytag { color: #c8a6f0; }
+.whycard.flair-fight .whytag { color: #f09a9a; }
+.whycard.flair-roam .whytag { color: #9cc6f0; }
+.whycard.flair-support .whytag { color: #9ad89a; }
+.whycard.flair-damage .whytag { color: #f0b07a; }
+.whycard.flair-farm .whytag { color: #e0d27a; }
+.whycard.flair-tank .whytag { color: #cfcfcf; }
+.whycard.flair-objective .whytag { color: #e09ae6; }
+.whyhero { display: flex; align-items: center; gap: 6px; }
+.whyhero img { width: 28px; height: 28px; border-radius: 6px; }
+.whynum { font-size: 22px; font-weight: 800; line-height: 1.1; }
+.whycard small { color: var(--text); font-size: 11.5px; }
+.whycard .whycmp { color: var(--muted); }
