@@ -254,6 +254,12 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
         <Seg value={ranks} onChange={pickRanks} options={RANKS} />
       </div>
       {list.length > 0 && <Why list={list} proof={proof} total={total} ranks={ranks} openHero={openHero} />}
+      {list.length > 0 && (
+        <button className="tierhint" onClick={() => setOpenId(list[0].hero.id)}>
+          <b>Tip: click any hero</b> to see all its stats: lane lead, damage, souls, accuracy, how it ranks on each, who it beats, who it struggles against and its best
+          teammates. <span className="tierhintgo">Try {list[0].hero.name} →</span>
+        </button>
+      )}
       <div className="flairbar">
         {FLAIRS.map((f) => (
           <button key={f.key} className={`flair flair-${f.key}${only === f.key ? ' on' : ''}`} title={f.hint} onClick={() => setOnly(only === f.key ? null : f.key)}>

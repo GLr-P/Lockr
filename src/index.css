@@ -2807,3 +2807,9 @@ span.itemicon {
 .hp-li { display: grid; grid-template-columns: 24px 1fr auto auto; gap: 6px; align-items: center; font-size: 13px; padding: 2px 4px; border-radius: 6px; background: var(--panel); }
 .hp-li img { width: 24px; height: 24px; border-radius: 5px; }
 @media (max-width: 700px) { .hp-head { grid-template-columns: 56px 1fr; } .hp-head > img { width: 56px; height: 56px; } }
+.tierhint { display: block; width: 100%; text-align: left; margin: 4px 0 8px; padding: 10px 14px; border-radius: 10px; border: 1px solid rgba(224, 178, 90, 0.5); background: rgba(224, 178, 90, 0.1); color: var(--text); font-size: 13.5px; cursor: pointer; }
+.tierhint:hover { background: rgba(224, 178, 90, 0.18); }
+.tierhint b, .tierhintgo { color: var(--accent); }
+.tierhintgo { font-weight: 700; white-space: nowrap; }
+.tierhero::after { content: 'View stats'; font-size: 10px; color: var(--accent); opacity: 0; transition: opacity 0.15s; }
+.tierhero:hover::after { opacity: 1; }
