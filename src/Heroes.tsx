@@ -3,7 +3,8 @@
 // doesn't count. Flairs mark what each hero stands out at (pro pick, early, late, team fight, roaming, support, damage,
 // farming, frontline, objectives); the top hero of each is marked BEST. Lane and late come from lane-matchup-stats. Click a hero to open its build helper.
 import { useMemo, useState } from 'react'
-import { get } from './api'
+import { HeroPanel, type StatRow } from './HeroPanel'
+import { get, type Params } from './api'
 import { Seg, useLoad } from './BuildExplorer'
 import { filterParams, type Assets, type Filters } from './data'
 import { ScoreBadge } from './helper/shared'
@@ -11,19 +12,7 @@ import { proAccountIds } from './known'
 import { SCORE_PARTS, scoreItems, type ScoreWeights } from './score'
 import { compact, pct, wilson } from './stats'
 
-interface HeroRow {
-  hero_id: number
-  wins: number
-  matches: number
-  total_kills?: number
-  total_deaths?: number
-  total_assists?: number
-  total_net_worth?: number
-  total_last_hits?: number
-  total_player_damage?: number
-  total_player_damage_taken?: number
-  total_boss_damage?: number
-}
+type HeroRow = StatRow
 type Ranks = 'all' | 'high' | 'top'
 const RANKS: [Ranks, string][] = [
   ['all', 'Everyone'],
@@ -106,6 +95,11 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
   const [ranks, setRanks] = useState<Ranks>(() => (localStorage.getItem('lockr:tier-ranks') as Ranks) || 'all')
   const pickRanks = (r: Ranks) => (localStorage.setItem('lockr:tier-ranks', r), setRanks(r))
   const [only, setOnly] = useState<string | null>(null)
+  const [openId, setOpenId] = useState<number | null>(null)
+  const panelParams = useMemo(() => {
+    const tiers = { all: [0, 11], high: [10, 11], top: [11, 11] }[ranks]
+    return filterParams({ ...filters, minTier: tiers[0], maxTier: tiers[1] }, assets) as Params
+  }, [filters, ranks, assets])
   const data = useLoad(() => heroStats(assets, filters, ranks), [assets, JSON.stringify(filters), ranks])
 
   const { list, proof, total } = useMemo(() => {
@@ -233,6 +227,10 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
         pick: r.matches / games,
         matches: r.matches,
         pro: pro.get(r.hero_id),
+        high: hi.get(r.hero_id),
+        row: r,
+        tier: '',
+        rank: 0,
         lane: lane.get(r.hero_id),
         late: lateEdge(r.hero_id),
         bestAt: FLAIRS.filter((f) => best.get(f.key) === r.hero_id).map((f) => f.key),
@@ -243,6 +241,7 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
         s: scores.get(r.hero_id)!,
       }))
       .sort((a, b) => b.s.rating - a.s.rating)
+    list.forEach((x, i) => ((x.rank = i + 1), (x.tier = TIERS.find((t) => x.s.points >= t.min)?.name ?? 'D')))
     return { list, proof, total }
   }, [data.data, assets, ranks])
 
@@ -294,7 +293,7 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
                   .filter(Boolean)
                   .join('\n')
                 return (
-                  <button key={x.hero.id} className="tierhero" onClick={() => openHero(x.hero.id)} title={tip}>
+                  <button key={x.hero.id} className="tierhero" onClick={() => setOpenId(x.hero.id)} title={tip}>
                     <img src={x.hero.icon} alt="" />
                     <span className="tiername2">{x.hero.name}</span>
                     <span className={`tierwr ${x.wr > 0.51 ? 'good' : x.wr < 0.49 ? 'bad' : ''}`}>{pct(x.wr)}</span>
@@ -318,6 +317,18 @@ export function Heroes({ assets, filters, openHero }: { assets: Assets; filters:
           </div>
         )
       })}
+      {openId != null && list.find((x) => x.hero.id === openId) && (
+        <HeroPanel
+          assets={assets}
+          x={list.find((x) => x.hero.id === openId)!}
+          list={list}
+          lanes={data.data?.lanes ?? []}
+          params={panelParams}
+          flairLabel={(k) => FLAIRS.find((f) => f.key === k)!.label}
+          onClose={() => setOpenId(null)}
+          openBuild={openHero}
+        />
+      )}
     </section>
   )
 }
@@ -349,7 +360,7 @@ function Why({ list, proof, total, ranks, openHero }: { list: { hero: { id: numb
               ))}
           </div>
           <small className="muted">
-            Popularity counts 0%. From <b>{compact(total)}</b> games in the chosen time window. Hover a hero for its numbers.
+            Popularity counts 0%. From <b>{compact(total)}</b> games in the chosen time window. Click a hero for all its numbers.
           </small>
         </div>
         <button className="whytop" onClick={() => openHero(top.hero.id)}>
