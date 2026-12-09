@@ -12,7 +12,7 @@ export interface Scope {
 }
 
 const scopeParams = (s: Scope, have = s.have): Params => ({
-  ...filterParams(s.filters, s.assets),
+  ...filterParams(s.filters, s.assets, s.heroId),
   hero_id: s.heroId,
   include_item_ids: have.length ? have : undefined,
   enemy_hero_ids: s.enemy ? [s.enemy] : undefined,
@@ -31,7 +31,7 @@ export async function baseStats(s: Scope): Promise<{ wins: number; matches: numb
     const row = rows.find((r) => r.item_id === last)
     return { wins: row?.wins ?? 0, matches: row?.matches ?? 0 }
   }
-  const p = filterParams(s.filters, s.assets)
+  const p = filterParams(s.filters, s.assets, s.heroId)
   if (s.enemy) {
     const rows = await get<{ hero_id: number; enemy_hero_id: number; wins: number; matches_played: number }[]>(
       '/v1/analytics/hero-counter-stats',
@@ -55,7 +55,7 @@ export interface Wpa {
 
 /** Win probability added per item for the hero: compares buyers in the same game state. Rank + time filters only. */
 export function wpaStats(s: Scope): Promise<Wpa[]> {
-  const p = filterParams(s.filters, s.assets)
+  const p = filterParams(s.filters, s.assets, s.heroId)
   const DAY = 86400
   const today = Math.floor(Date.now() / 1000 / DAY) * DAY
   return get<Wpa[]>('/v1/analytics/item-wpa-stats', {
@@ -85,7 +85,7 @@ export interface Combo {
 /** Item pairs or trios the hero's players bought together. Ignores the enemy and chosen-item filters (API limit). */
 export function comboStats(s: Scope, size: 2 | 3, minMatches: number): Promise<Combo[]> {
   return get<Combo[]>('/v1/analytics/item-permutation-stats', {
-    ...filterParams(s.filters, s.assets),
+    ...filterParams(s.filters, s.assets, s.heroId),
     hero_id: s.heroId,
     comb_size: size,
     min_matches: minMatches,

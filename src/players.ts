@@ -137,7 +137,7 @@ async function ranks(ids: number[]): Promise<Map<number, RankRow>> {
 export async function topPlayers(s: Scope, region: Region): Promise<TopPlayer[]> {
   leaderboardStatus.failed = false
   leaderboardStatus.oldCopyAt = 0
-  const p = filterParams(s.filters, s.assets)
+  const p = filterParams(s.filters, s.assets, s.heroId)
   const board = (sort_by: string, extra: Params = {}) =>
     get<ScoreRow[]>('/v1/analytics/scoreboards/players', { ...p, hero_id: s.heroId, sort_by, min_matches: MIN_PLAYER_MATCHES, limit: 120, ...extra })
   // Also look in high-rank games (Oracle+) unless the rank filter already starts there, so stompers in low ranks don't crowd them out.
@@ -254,7 +254,7 @@ export interface HeroSummary {
 
 /** A player's most played heroes in the time window, with their place on each hero leaderboard. */
 export async function bestHeroes(s: Scope, accountId: number, region: Region): Promise<HeroSummary[]> {
-  const p = filterParams(s.filters, s.assets)
+  const p = filterParams(s.filters, s.assets, s.heroId)
   const rows = await get<PlayerHeroRow[]>('/v1/players/hero-stats', {
     account_ids: [accountId],
     game_mode: p.game_mode,
@@ -274,7 +274,7 @@ export async function bestHeroes(s: Scope, accountId: number, region: Region): P
 /** Item stats for one or more players on the hero (what they build). */
 export function playerItems(s: Scope, accountIds: number[]): Promise<RawItemStat[]> {
   return get<RawItemStat[]>('/v1/analytics/item-stats', {
-    ...filterParams(s.filters, s.assets),
+    ...filterParams(s.filters, s.assets, s.heroId),
     hero_id: s.heroId,
     account_ids: [...accountIds].sort((a, b) => a - b),
     min_matches: 1,
@@ -290,7 +290,7 @@ export interface AbilityOrder {
 
 export function abilityOrders(s: Scope, accountIds?: number[]): Promise<AbilityOrder[]> {
   return get<AbilityOrder[]>('/v1/analytics/ability-order-stats', {
-    ...filterParams(s.filters, s.assets),
+    ...filterParams(s.filters, s.assets, s.heroId),
     hero_id: s.heroId,
     account_ids: accountIds ? [...accountIds].sort((a, b) => a - b) : undefined,
     min_matches: accountIds ? 1 : 200,
@@ -305,7 +305,7 @@ export interface Matchup {
 
 /** How a player does on the hero against each enemy hero (all lanes). */
 export async function playerMatchups(s: Scope, accountId: number): Promise<Matchup[]> {
-  const p = filterParams(s.filters, s.assets)
+  const p = filterParams(s.filters, s.assets, s.heroId)
   const rows = await get<{ hero_id: number; enemy_hero_id: number; wins: number; matches_played: number }[]>(
     '/v1/analytics/hero-counter-stats',
     { ...p, account_id: accountId, same_lane_filter: false, min_matches: 1 },

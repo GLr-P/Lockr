@@ -102,3 +102,12 @@ export function knownPlayer(accountId: number, steamName = '', friends: string[]
 
 /** "Deadlock Night Shift" → "Night Shift" for compact tags. */
 export const shortEvent = (s: string) => s.replace(/^Deadlock\s+/i, '')
+
+/** Steam accounts of known pros (Liquipedia-confirmed plus hand-checked pros), for "pros only" stats. */
+export async function proAccountIds(): Promise<number[]> {
+  await loadScene()
+  const hand = Object.entries(extra as Record<string, { kind: string }>)
+    .filter(([, v]) => v.kind === 'pro')
+    .map(([k]) => Number(k))
+  return [...new Set([...Object.keys(accounts).map(Number), ...hand])].sort((a, b) => a - b)
+}

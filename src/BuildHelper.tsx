@@ -1,93 +1,150 @@
-// Build helper: a suggested build for a hero, stage by stage, tuned to the enemy heroes you pick.
-// Each item is scored on its sure win rate, popularity, fair rating (WPA) and how much better it does against the chosen
-// enemies than usual; the weights are adjustable.
-import { useMemo } from 'react'
-import { MIN_SAMPLE, useLoad } from './BuildExplorer'
-import { get } from './api'
-import { filterParams, type Assets, type Item } from './data'
-import { abilityOrders } from './players'
-import { baseStats, itemStats, wpaStats, type Scope } from './queries'
-import { clock, compact, pct, signedPct, toItemRows, type ItemRow, type RawItemStat } from './stats'
-import { AbilityOrders } from './TopPlayers'
+// Build helper, the main page. One long page: design your own build, the suggested build, counters for the enemy team,
+// power spikes, every item's stats, the in-game builds people win with (pros too) and ability order. Every number comes
+// from the chosen data (ranks, pros, top players or you), the chosen playstyle and, by default, games since the hero last changed.
+import { useEffect, useMemo, useState } from 'react'
+import { Seg, useLoad } from './BuildExplorer'
+import { heroSince, type Assets } from './data'
+import {
+  abilitySeqs,
+  authors,
+  buildAbilityOrder,
+  buildDetails,
+  buildStyle,
+  buildUse,
+  heroItems,
+  itemFlow,
+  itemsVsEnemies,
+  itemTiming,
+  LANGUAGES,
+  makeStyle,
+  PHASES,
+  STYLE_LABEL,
+  styleOptions,
+  type AbilitySeq,
+  type BuildUse,
+  type Ctx,
+  type Flow,
+  type PublishedBuild,
+  type Source,
+  type StyleId,
+} from './helperData'
+import { AllItems } from './helper/AllItems'
+import { Designer } from './helper/Designer'
+import { AbilityIcons, Card, ItemIcon, ItemRowBtn, rate, topAbilityOrders, WEIGHTS, type RatedSet } from './helper/shared'
+import { Spikes } from './helper/Spikes'
+import { knownPlayer, loadScene } from './known'
+import { wpaStats } from './queries'
+import { clock, compact, pct, signedPct, wilson } from './stats'
 import { useWeights, WeightsPanel } from './Weights'
 
-const WEIGHTS = [
-  { key: 'winRate', label: 'Win rate', hint: 'Low end of the win rate range minus the hero average: items that surely win more', def: 40 },
-  { key: 'popular', label: 'Popularity', hint: 'How many players on this hero buy it', def: 25 },
-  { key: 'fair', label: 'Fair rating', hint: 'Win chance added compared to players in the same game state (WPA)', def: 25 },
-  { key: 'vs', label: 'Vs your enemies', hint: 'How much better the item does against the picked enemies than usual', def: 50 },
-] as const
-type Key = (typeof WEIGHTS)[number]['key']
-
 export const MAX_ENEMIES = 6
-const STAGES = [
-  { name: 'Lane', to: 8 * 60 },
-  { name: 'Early', to: 16 * 60 },
-  { name: 'Mid game', to: 26 * 60 },
-  { name: 'Late game', to: Infinity },
-]
-const PER_STAGE = 4
-const MIN_PICK = 0.05 // main picks need at least this share of the hero's games; rarer items go to "also good"
-const stageOf = (s: number) => STAGES.findIndex((st) => s < st.to)
-const VS_PRIOR = 150 // matches: how strongly a small vs-enemy sample is pulled to "no difference"
+export const SOURCE_LABEL: Record<Source, string> = { ranks: 'players in the chosen ranks', pros: 'known pros', stars: 'the top 25 players on this hero', me: 'your games' }
 
-interface Suggestion extends ItemRow {
-  item: Item
-  wpa: number | null
-  vs: number | null // win rate change vs the enemies beyond the item's usual effect
-  vsMatches: number
-  parts: Record<Key, number>
-  score: number
+const SECTIONS = [
+  ['design', 'Design'],
+  ['suggested', 'Suggested'],
+  ['counters', 'Counters'],
+  ['spikes', 'Power spikes'],
+  ['items', 'All items'],
+  ['builds', 'Builds to import'],
+  ['abilities', 'Abilities'],
+] as const
+
+const styleOf = (b: PublishedBuild, assets: Assets) => buildStyle(b.hero_build.details.mod_categories.flatMap((c) => c.mods.map((m) => m.ability_id)), assets)
+const loadDesign = (heroId: number): number[] => {
+  try {
+    return JSON.parse(localStorage.getItem(`lockr:design:${heroId}`) ?? '[]')
+  } catch {
+    return []
+  }
 }
 
-interface VsRow extends RawItemStat {
-  bucket: number // enemy hero id
-}
-
-async function load(scope: Scope, enemies: number[]) {
-  const p = filterParams(scope.filters, scope.assets)
-  const [base, items, wpa, vs, counters, orders] = await Promise.all([
-    baseStats(scope),
-    itemStats(scope),
-    wpaStats(scope).catch(() => []),
-    enemies.length
-      ? get<VsRow[]>('/v1/analytics/item-stats', { ...p, hero_id: scope.heroId, bucket: 'enemy_hero', min_matches: 1 })
-      : Promise.resolve([] as VsRow[]),
-    enemies.length
-      ? get<{ hero_id: number; enemy_hero_id: number; wins: number; matches_played: number }[]>('/v1/analytics/hero-counter-stats', { ...p, same_lane_filter: false })
-      : Promise.resolve([]),
-    abilityOrders(scope).catch(() => []),
-  ])
-  return { base, items, wpa, vs, counters, orders }
-}
-
-export function BuildHelper({ scope, enemies, setEnemies }: { scope: Scope; enemies: number[]; setEnemies: (ids: number[]) => void }) {
-  const { assets } = scope
-  const hero = assets.heroById.get(scope.heroId)
-  const plain = useMemo<Scope>(() => ({ ...scope, have: [], enemy: 0 }), [scope.assets, scope.filters, scope.heroId]) // eslint-disable-line react-hooks/exhaustive-deps
-  const data = useLoad(() => load(plain, enemies), [plain, enemies.join(',')])
+export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]; setEnemies: (ids: number[]) => void }) {
+  const { assets, enemies, setEnemies } = props
+  const base = props.ctx
+  const hero = assets.heroById.get(base.heroId)!
+  const [open, setOpen] = useState(0) // item in the detail panel
   const weights = useWeights('lockr:helper-weights', WEIGHTS)
+  const [styleId, setStyleState] = useState<StyleId>(() => (localStorage.getItem('lockr:style') as StyleId) || 'any')
+  const setStyle = (s: StyleId) => (localStorage.setItem('lockr:style', s), setStyleState(s))
+  const [design, setDesignState] = useState<number[]>(() => loadDesign(base.heroId))
+  useEffect(() => setDesignState(loadDesign(base.heroId)), [base.heroId])
+  const setDesign = (ids: number[]) => (localStorage.setItem(`lockr:design:${base.heroId}`, JSON.stringify(ids)), setDesignState(ids))
 
-  const suggestions = useMemo(() => {
-    if (!data.data) return null
-    return suggest(data.data, assets, scope.heroId, enemies, weights.w)
-  }, [data.data, assets, scope.heroId, enemies, weights.w])
+  // playstyles this hero is really played with (from all its games in this data)
+  const baseKey = [base.heroId, base.source, JSON.stringify(base.filters)].join('|')
+  const all = useLoad(() => heroItems(base), [baseKey])
+  const options = useMemo(() => (all.data ? styleOptions(all.data.rows, all.data.games, assets) : []), [all.data, assets])
+  const style = makeStyle(styleId, options)
+  const ctx: Ctx = { ...base, style }
+  const key = baseKey + '|' + JSON.stringify(style)
 
+  const flow = useLoad(() => itemFlow(ctx), [key])
+  const vs = useLoad(() => (enemies.length ? itemsVsEnemies(ctx) : Promise.resolve(null)), [key, enemies.length > 0])
+  const wpa = useLoad(
+    () => (ctx.source === 'ranks' && !style ? wpaStats({ assets, filters: ctx.filters, heroId: ctx.heroId, have: [], enemy: 0 }).catch(() => []) : Promise.resolve([])),
+    [key],
+  )
+  const abil = useLoad(() => abilitySeqs(ctx).catch(() => [] as AbilitySeq[]), [key])
+  const timing = useLoad(() => itemTiming(ctx).catch(() => []), [key])
+
+  const rated = useMemo(
+    () => (flow.data ? rate(flow.data, assets, enemies, vs.data, wpa.data ?? [], weights.w, ctx.source) : null),
+    [flow.data, assets, enemies, vs.data, wpa.data, weights.w, ctx.source],
+  )
   const toggleEnemy = (id: number) =>
     setEnemies(enemies.includes(id) ? enemies.filter((e) => e !== id) : enemies.length < MAX_ENEMIES ? [...enemies, id] : enemies)
+  const topOrder = useMemo(() => topAbilityOrders(abil.data ?? []), [abil.data])
+  const vsLoading = enemies.length > 0 && !vs.data && !vs.error
+  const onOpen = setOpen
 
+  const b = flow.data?.baseline
+  const since = heroSince(assets, hero.id)
+  const change = assets.heroChanges.get(hero.id)
   return (
     <section className="helper">
-      <h2>Build helper{hero && `: ${hero.name}`}</h2>
-      <p className="muted small">
-        A suggested build from what wins on this hero in the chosen time window and ranks, split by when players buy each item. Pick the
-        enemy heroes to tune it to the match.
-      </p>
+      <nav className="sectionnav">
+        {SECTIONS.map(([id, label]) => (
+          <a key={id} href={`#${id}`} onClick={(e) => (e.preventDefault(), document.getElementById(`sec-${id}`)?.scrollIntoView({ behavior: 'smooth' }))}>
+            {label}
+          </a>
+        ))}
+      </nav>
+
+      {change && <HeroChangeNote change={change} heroName={hero.name} usingSince={ctx.filters.window === 'hero' && since.why === 'hero'} />}
+
+      <div className="stylepick">
+        <span className="dplabel">Playstyle</span>
+        <Seg
+          value={style ? styleId : 'any'}
+          onChange={setStyle}
+          options={[['any', 'Any'] as [StyleId, string], ...options.map((o) => [o.id, STYLE_LABEL[o.id]] as [StyleId, string])]}
+        />
+        <span className="muted small">
+          {style
+            ? `Only games where the player bought ${style.include.map((id) => assets.itemById.get(id)?.name).join(', ')}${style.exclude.length ? ` and not ${style.exclude.map((id) => assets.itemById.get(id)?.name).join(' or ')}` : ''}, so other playstyles don't mix in.`
+            : 'All games. Pick a playstyle to see only games played that way.'}
+        </span>
+      </div>
+
+      {flow.error && <p className="error">Couldn't load: {flow.error}</p>}
+      {!flow.data && !flow.error && <p className="muted">Reading games from {SOURCE_LABEL[ctx.source]}…</p>}
+      {b && (
+        <div className="cards">
+          <Card label="Games" value={compact(b.matches)} sub={`${compact(b.players)} players · ${SOURCE_LABEL[ctx.source]}`} />
+          <Card label="Win rate" value={pct(b.wins / b.matches)} sub={hero.name + (style ? ` · ${STYLE_LABEL[style.id].toLowerCase()}` : '')} />
+          <Card label="KDA" value={((b.total_kills + b.total_assists) / Math.max(1, b.total_deaths)).toFixed(2)} />
+          <Card label="Game length" value={clock(b.avg_duration_s)} sub={`${compact(b.avg_net_worth)} souls at the end`} />
+        </div>
+      )}
+      {b && b.matches < 300 && (
+        <p className="warn small">Only {b.matches} games: popularity is a good guide here, win rates are rough. A longer time window or wider data gives more.</p>
+      )}
 
       <div className="enemypick">
-        <span className="small">Enemies ({enemies.length}/{MAX_ENEMIES}):</span>
+        <span className="small muted">Enemy team:</span>
         {assets.heroes
-          .filter((h) => h.id !== scope.heroId)
+          .filter((h) => h.id !== ctx.heroId)
           .map((h) => (
             <button key={h.id} className={enemies.includes(h.id) ? 'mini on' : 'mini'} title={h.name} onClick={() => toggleEnemy(h.id)}>
               <img src={h.icon} alt={h.name} />
@@ -100,153 +157,577 @@ export function BuildHelper({ scope, enemies, setEnemies }: { scope: Scope; enem
         )}
       </div>
 
-      <WeightsPanel defs={WEIGHTS} weights={weights} title="Change what the suggestions favour" />
+      <Section id="design" title="Design your build" sub="Pick items for your 12 slots and get the best next items for what you have.">
+        <Designer
+          assets={assets}
+          ctx={ctx}
+          hero={hero}
+          rated={rated}
+          timing={timing.data}
+          build={design}
+          setBuild={setDesign}
+          onOpen={onOpen}
+          endSouls={b?.avg_net_worth ?? 0}
+        />
+      </Section>
 
-      {data.error && <p className="error">Couldn't load: {data.error}</p>}
-      {!data.data && !data.error && <p className="muted">Working out a build…</p>}
-      {suggestions && <Suggestions s={suggestions} enemies={enemies} assets={assets} />}
-      {data.data && (
-        <>
-          <h3>Ability order (most played)</h3>
-          <AbilityOrders assets={assets} orders={data.data.orders} limit={2} />
-        </>
+      <Section id="suggested" title="Suggested build" sub="The best items for each phase of the game.">
+        {rated ? (
+          <Suggested
+            rated={rated}
+            assets={assets}
+            heroName={hero.name}
+            ctx={ctx}
+            enemies={enemies}
+            abilities={abil.data}
+            weights={<WeightsPanel defs={WEIGHTS} weights={weights} title="Change what the suggestions favour" />}
+            onOpen={onOpen}
+            vsLoading={vsLoading}
+          />
+        ) : (
+          <p className="muted small">Loading…</p>
+        )}
+      </Section>
+
+      <Section id="counters" title="Counter items" sub="Items that do better than usual against the enemy heroes you pick above.">
+        {enemies.length === 0 && <p className="muted small">Pick enemy heroes above to see what counters them.</p>}
+        {rated && enemies.length > 0 && <Counters rated={rated} assets={assets} enemies={enemies} vsLoading={vsLoading} onOpen={onOpen} />}
+      </Section>
+
+      <Section id="spikes" title="Power spikes and timing" sub="When each core item pays off, and the soul investment bonuses.">
+        {rated ? <Spikes assets={assets} ctx={ctx} hero={hero} rated={rated} timing={timing.data} onOpen={onOpen} /> : <p className="muted small">Loading…</p>}
+      </Section>
+
+      <Section id="items" title="Every item on this hero" sub="Sort and filter: meta picks, off-meta gems, traps, support, utility, slot and phase.">
+        <AllItems assets={assets} ctx={ctx} rated={rated} onOpen={onOpen} />
+      </Section>
+
+      <Section
+        id="builds"
+        title="Builds to import"
+        sub={ctx.source === 'pros' ? 'In-game builds the pros played.' : 'In-game builds people actually play and win with. Pick “Pros” at the top for builds the pros play.'}
+      >
+        <PlayerBuilds assets={assets} ctx={base} rated={rated} baseWr={b ? b.wins / b.matches : 0.5} onOpen={onOpen} style={style ? styleId : 'any'} />
+      </Section>
+
+      <Section id="abilities" title="Ability order" sub="Which abilities to max first.">
+        {!abil.data && <p className="muted small">Loading…</p>}
+        {abil.data && topOrder.length === 0 && <p className="muted small">Not enough games.</p>}
+        {topOrder.map((o, i) => (
+          <div key={i} className="abilrow">
+            <AbilityIcons assets={assets} ids={o.max} />
+            <span className="small muted">
+              maxed in this order · {pct(o.share, 0)} of games ·{' '}
+              <span className={o.wr > (rated?.baseWr ?? 0.5) + 0.01 ? 'good' : o.wr < (rated?.baseWr ?? 0.5) - 0.01 ? 'bad' : ''}>{pct(o.wr)} win</span> · {compact(o.matches)} games
+            </span>
+          </div>
+        ))}
+        {topOrder[0] && (
+          <div className="levelpath">
+            <span className="small muted">Point by point (most played):</span>
+            {topOrder[0].seq.slice(0, 16).map((id, i) => (
+              <span key={i} className="lvl" title={`Point ${i + 1}: ${assets.abilityById.get(id)?.name ?? ''}`}>
+                {assets.abilityById.get(id)?.icon ? <img src={assets.abilityById.get(id)!.icon} alt="" /> : '?'}
+                <small>{i + 1}</small>
+              </span>
+            ))}
+          </div>
+        )}
+
+      </Section>
+
+      {open > 0 && rated && flow.data && (
+        <ItemPanel
+          itemId={open}
+          heroId={ctx.heroId}
+          rated={rated}
+          flow={flow.data}
+          assets={assets}
+          onClose={() => setOpen(0)}
+          onOpen={setOpen}
+          inBuild={design.includes(open)}
+          onAdd={() => setDesign([...design, open])}
+        />
       )}
     </section>
   )
 }
 
-function suggest(d: Awaited<ReturnType<typeof load>>, assets: Assets, heroId: number, enemies: number[], w: Record<Key, number>) {
-  const baseWr = d.base.matches ? d.base.wins / d.base.matches : 0.5
-  const minMatches = Math.max(MIN_SAMPLE, d.base.matches * 0.005)
-  const rows = toItemRows(d.items, d.base.wins, d.base.matches).filter((r) => r.matches >= minMatches && assets.itemById.has(r.itemId))
-  const wpa = new Map(d.wpa.map((x) => [x.item_id, x.wpa]))
-
-  // The hero's win rate against each enemy, and each item's record against each enemy.
-  const heroVs = new Map(d.counters.filter((c) => c.hero_id === heroId).map((c) => [c.enemy_hero_id, c.matches_played ? c.wins / c.matches_played : baseWr]))
-  const vsByItem = new Map<number, VsRow[]>()
-  for (const r of d.vs) if (enemies.includes(r.bucket)) vsByItem.set(r.item_id, [...(vsByItem.get(r.item_id) ?? []), r])
-
-  const list = rows.map((r) => {
-    let vs: number | null = null
-    let vsMatches = 0
-    if (enemies.length) {
-      let sum = 0
-      for (const e of enemies) {
-        const row = vsByItem.get(r.itemId)?.find((x) => x.bucket === e)
-        if (!row) continue
-        // the item's win rate against this enemy, beyond what the hero does vs them and what the item does anyway
-        const lift = row.wins / row.matches - (heroVs.get(e) ?? baseWr) - r.delta
-        sum += lift * (row.matches / (row.matches + VS_PRIOR))
-        vsMatches += row.matches
-      }
-      vs = sum / enemies.length
-    }
-    return { ...r, item: assets.itemById.get(r.itemId)!, wpa: wpa.get(r.itemId) ?? null, vs, vsMatches }
-  })
-
-  const z = (vals: number[]) => {
-    const mean = vals.reduce((a, v) => a + v, 0) / (vals.length || 1)
-    const sd = Math.sqrt(vals.reduce((a, v) => a + (v - mean) ** 2, 0) / (vals.length || 1)) || 1
-    return vals.map((v) => (v - mean) / sd)
-  }
-  // Items bought late win more just because the game went long, so each item is compared with the items bought in the same
-  // stage (their average win rate, weighted by games), not with the hero's overall win rate.
-  const stageWr = STAGES.map((_, i) => {
-    const inStage = list.filter((r) => stageOf(r.avgBuyS) === i)
-    const n = inStage.reduce((a, r) => a + r.matches, 0)
-    return n ? inStage.reduce((a, r) => a + r.wins, 0) / n : baseWr
-  })
-  const zWin = z(list.map((r) => r.ci[0] - stageWr[stageOf(r.avgBuyS)]))
-  const zPop = z(list.map((r) => Math.sqrt(r.pickRate)))
-  const zFair = z(list.map((r) => r.wpa ?? 0))
-  const zVs = z(list.map((r) => r.vs ?? 0))
-  const scored: Suggestion[] = list.map((r, i) => {
-    const parts = { winRate: zWin[i], popular: zPop[i], fair: r.wpa === null ? 0 : zFair[i], vs: enemies.length ? zVs[i] : 0 }
-    const sw = stageWr[stageOf(r.avgBuyS)]
-    const significant: -1 | 0 | 1 = r.ci[0] > sw ? 1 : r.ci[1] < sw ? -1 : 0 // against items bought at the same time
-    return { ...r, significant, parts, score: (Object.keys(parts) as Key[]).reduce((a, k) => a + (w[k] / 100) * parts[k], 0) }
-  })
-
-  const stages = STAGES.map((st, i) => {
-    const from = i ? STAGES[i - 1].to : 0
-    const inStage = scored.filter((r) => stageOf(r.avgBuyS) === i).sort((a, b) => b.score - a.score)
-    const picks = inStage.filter((r) => r.pickRate >= MIN_PICK).slice(0, PER_STAGE)
-    return { ...st, from, picks, more: inStage.filter((r) => !picks.includes(r)).slice(0, 5), stageWr: stageWr[i] }
-  })
-  const counters = enemies.length
-    ? scored.filter((r) => r.vs !== null && r.vs > 0.003 && r.pickRate >= 0.03 && r.vsMatches >= 500).sort((a, b) => b.vs! - a.vs!).slice(0, 8)
-    : []
-  return { baseWr, matches: d.base.matches, stages, counters }
+function Section({ id, title, sub, children }: { id: string; title: string; sub: string; children: React.ReactNode }) {
+  return (
+    <section id={`sec-${id}`} className="hsection">
+      <h2>{title}</h2>
+      <p className="muted small">{sub}</p>
+      {children}
+    </section>
+  )
 }
 
-function Suggestions({ s, enemies, assets }: { s: ReturnType<typeof suggest>; enemies: number[]; assets: Assets }) {
-  if (!s.matches) return <p className="muted">No games for this hero with these filters.</p>
-  const souls = (list: Suggestion[]) => list.reduce((a, r) => a + r.item.cost, 0)
+function HeroChangeNote({ change, heroName, usingSince }: { change: { t: number; title: string; link: string; lines: string[] }; heroName: string; usingSince: boolean }) {
+  const [all, setAll] = useState(false)
+  const days = Math.round((Date.now() / 1000 - change.t) / 86400)
+  const lines = all ? change.lines : change.lines.slice(0, 4)
+  return (
+    <div className="heronote">
+      <div>
+        <b>
+          {heroName} last changed {days <= 0 ? 'today' : `${days} days ago`}
+        </b>{' '}
+        <a className="small" href={change.link} target="_blank" rel="noreferrer">
+          {change.title}
+        </a>
+        <span className="small muted">{usingSince ? ' · all stats below are from games since then' : ''}</span>
+      </div>
+      <ul className="plain small">
+        {lines.map((l, i) => (
+          <li key={i}>{l.replace(new RegExp(`^${heroName}:\\s*`, 'i'), '')}</li>
+        ))}
+      </ul>
+      {change.lines.length > 4 && (
+        <button className="link small" onClick={() => setAll(!all)}>
+          {all ? 'show less' : `show all ${change.lines.length} changes`}
+        </button>
+      )}
+    </div>
+  )
+}
+
+function Counters({ rated, assets, enemies, vsLoading, onOpen }: { rated: RatedSet; assets: Assets; enemies: number[]; vsLoading: boolean; onOpen: (id: number) => void }) {
   return (
     <>
-      <p className="muted small">
-        Based on {compact(s.matches)} games, hero win rate {pct(s.baseWr)}. Win rates are compared with other items bought at the same time (late items win more just because the game went long). Hover an item for all its numbers.
-      </p>
-      <div className="stages">
-        {s.stages.map((st) => (
-          <div key={st.name} className="stage">
-            <h4>
-              {st.name} <span className="muted small">{st.to === Infinity ? `${clock(st.from)}+` : `${clock(st.from)}–${clock(st.to)}`}</span>
-            </h4>
-            {st.picks.length === 0 && <p className="muted small">Nothing with enough games.</p>}
-            {st.picks.map((r) => (
-              <Pick key={r.itemId} r={r} enemies={enemies.length > 0} />
-            ))}
-            {st.picks.length > 0 && <p className="muted small">{souls(st.picks).toLocaleString()} souls</p>}
-            {st.more.length > 0 && (
-              <div className="alts">
-                <span className="muted small">Also good: </span>
-                {st.more.map((r) => (
-                  <img key={r.itemId} src={r.item.icon} alt={r.item.name} title={tip(r)} className={`slot-${r.item.slot}`} />
-                ))}
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-      {enemies.length > 0 && (
-        <>
+        <div className="panel">
           <h3>
-            Strong against{' '}
+            Against this enemy team{' '}
             {enemies.map((e) => (
-              <img key={e} className="inlinehero" src={assets.heroById.get(e)?.icon} alt={assets.heroById.get(e)?.name} title={assets.heroById.get(e)?.name} />
+              <img key={e} className="inlinehero" src={assets.heroById.get(e)?.icon} alt="" title={assets.heroById.get(e)?.name} />
             ))}
           </h3>
-          {s.counters.length === 0 && <p className="muted small">No item stands out against these heroes.</p>}
+          {vsLoading && <p className="muted small">Loading matchups…</p>}
+          {!vsLoading && rated.counters.length === 0 && <p className="muted small">No item does clearly better than usual against these heroes.</p>}
           <div className="counterlist">
-            {s.counters.map((r) => (
-              <Pick key={r.itemId} r={r} enemies />
+            {rated.counters.map((r) => (
+              <ItemRowBtn key={r.item.id} r={r} onOpen={onOpen} showVs />
             ))}
           </div>
-        </>
+        </div>
+
+      {enemies.length > 1 && !vsLoading && (
+        <div className="vsgrid">
+          {enemies.map((e) => {
+            const best = rated.items
+              .filter((r) => (r.vsEach.get(e) ?? 0) > 0.005 && r.pick >= 0.03)
+              .sort((a, b) => b.vsEach.get(e)! - a.vsEach.get(e)!)
+              .slice(0, 4)
+            const h = assets.heroById.get(e)
+            return (
+              <div key={e} className="vscol">
+                <span className="small">
+                  <img className="inlinehero" src={h?.icon} alt="" /> vs {h?.name}
+                </span>
+                <div>
+                  {best.length ? best.map((r) => <ItemIcon key={r.item.id} r={r} onOpen={onOpen} />) : <span className="muted small">nothing stands out</span>}
+                </div>
+              </div>
+            )
+          })}
+        </div>
       )}
     </>
   )
 }
 
-const tip = (r: Suggestion) =>
-  `${r.item.name}: win rate ${pct(r.winRate)} (${signedPct(r.delta)} vs hero), bought in ${pct(r.pickRate, 0)} of games at ${clock(r.avgBuyS)}` +
-  (r.wpa !== null ? `, fair rating ${r.wpa >= 0 ? '+' : ''}${r.wpa.toFixed(1)}` : '') +
-  (r.vs !== null ? `, vs your enemies ${signedPct(r.vs)}% beyond its usual effect` : '') +
-  ` · ${compact(r.matches)} games`
+/* ---------- suggested build ---------- */
 
-function Pick({ r, enemies }: { r: Suggestion; enemies: boolean }) {
+function Suggested(props: {
+  rated: RatedSet
+  assets: Assets
+  heroName: string
+  ctx: Ctx
+  enemies: number[]
+  abilities: AbilitySeq[] | null
+  weights: React.ReactNode
+  onOpen: (id: number) => void
+  vsLoading: boolean
+}) {
+  const { rated, assets, heroName, ctx, enemies, abilities, weights, onOpen } = props
+  const [copied, setCopied] = useState(false)
+  const topOrder = useMemo(() => topAbilityOrders(abilities ?? []), [abilities])
+
+  const asText = () => {
+    const lines = [`${heroName} build from ${SOURCE_LABEL[ctx.source]} (Lockr)`]
+    for (const p of rated.phases) if (p.core.length) lines.push(`${p.name}: ${p.core.map((r) => r.item.name).join(' > ')}`)
+    if (rated.counters.length) lines.push(`Vs the enemy team: ${rated.counters.slice(0, 4).map((r) => r.item.name).join(', ')}`)
+    if (topOrder[0]) lines.push(`Max order: ${topOrder[0].max.map((id) => assets.abilityById.get(id)?.name ?? '?').join(' > ')}`)
+    lines.push(location.href)
+    return lines.join('\n')
+  }
+  const total = rated.phases.reduce((a, p) => a + p.core.reduce((s, r) => s + r.item.cost, 0), 0)
+
   return (
-    <div className={`pick slot-${r.item.slot}`} title={tip(r)}>
-      <img src={r.item.icon} alt="" />
-      <div>
-        <div>{r.item.name}</div>
-        <div className="small muted">
-          <span className={r.significant > 0 ? 'good' : r.significant < 0 ? 'bad' : ''}>{pct(r.winRate)}</span> win · {pct(r.pickRate, 0)} buy ·{' '}
-          {clock(r.avgBuyS)}
-          {enemies && r.vs !== null && <span className={r.vs > 0.003 ? 'good' : r.vs < -0.003 ? 'bad' : ''}> · vs enemies {signedPct(r.vs)}%</span>}
+    <>
+      <div className="suggesthead">
+        <p className="muted small">
+          Core items per phase in the order players buy them, picked by win rate against other items bought at the same time and
+          popularity. Click any item for details. {compact(total)} souls in total.
+        </p>
+        <button onClick={() => navigator.clipboard.writeText(asText()).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)))}>
+          {copied ? 'Copied' : 'Copy build'}
+        </button>
+      </div>
+      {weights}
+
+      <div className="phases">
+        {rated.phases.map((p, i) => (
+          <div key={p.name} className="phase">
+            <div className="phasehead">
+              <span className="phasenum">{i + 1}</span>
+              <div>
+                <b>{p.name}</b>
+                <small className="muted">
+                  {p.range} · {p.core.reduce((a, r) => a + r.item.cost, 0).toLocaleString()} souls
+                </small>
+              </div>
+            </div>
+            {p.core.length === 0 && <p className="muted small">Not enough games.</p>}
+            <ol className="corelist">
+              {p.core.map((r) => (
+                <li key={r.item.id}>
+                  <ItemRowBtn r={r} onOpen={onOpen} showVs={enemies.length > 0} />
+                </li>
+              ))}
+            </ol>
+            {p.options.length > 0 && (
+              <div className="options">
+                <span className="muted small">Options</span>
+                <div>
+                  {p.options.map((r) => (
+                    <ItemIcon key={r.item.id} r={r} onOpen={onOpen} />
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+    </>
+  )
+}
+
+/* ---------- player-made builds ---------- */
+
+type BuildSort = 'used' | 'winrate' | 'players'
+
+function PlayerBuilds({ assets, ctx, rated, baseWr, onOpen, style }: { assets: Assets; ctx: Ctx; rated: RatedSet | null; baseWr: number; onOpen: (id: number) => void; style: StyleId }) {
+  const [sort, setSort] = useState<BuildSort>('used')
+  const [english, setEnglish] = useState(() => localStorage.getItem('lockr:builds-english') === '1')
+  const key = [ctx.heroId, ctx.source, JSON.stringify(ctx.filters)].join('|')
+  const use = useLoad(() => buildUse(ctx), [key])
+
+  const ranked = useMemo(() => {
+    if (!use.data?.length) return []
+    const minN = Math.max(...use.data.map((b) => b.matches)) * 0.02
+    const val = (b: BuildUse) => (sort === 'used' ? b.matches : sort === 'players' ? b.players : b.matches >= minN ? wilson(b.wins, b.matches)[0] : -1)
+    return [...use.data].sort((a, b) => val(b) - val(a)).slice(0, 30)
+  }, [use.data, sort])
+
+  const details = useLoad(async () => {
+    const list = await Promise.all(ranked.map((b) => buildDetails(b.hero_build_id)))
+    const found = list.filter((b): b is PublishedBuild => !!b)
+    const [profiles] = await Promise.all([authors(found.map((b) => b.hero_build.author_account_id)), loadScene()])
+    return { byId: new Map(found.map((b) => [b.hero_build.hero_build_id, b])), profiles }
+  }, [ranked.map((b) => b.hero_build_id).join(',')])
+
+  const usable = ranked.filter((b) => {
+    const d = details.data?.byId.get(b.hero_build_id)
+    return d && (!english || d.hero_build.language === 0)
+  })
+  const ofStyle = usable.filter((b) => style === 'any' || styleOf(details.data!.byId.get(b.hero_build_id)!, assets) === style)
+  const noneOfStyle = style !== 'any' && ofStyle.length === 0 && usable.length > 0
+  const shown = (noneOfStyle ? usable : ofStyle).slice(0, 10)
+
+  return (
+    <>
+      <div className="toolbar">
+        <Seg
+          value={sort}
+          onChange={setSort}
+          options={[
+            ['used', 'Most used'],
+            ['winrate', 'Best win rate'],
+            ['players', 'Most players'],
+          ]}
+        />
+        <label className="check inline">
+          <input
+            type="checkbox"
+            checked={english}
+            onChange={(e) => (setEnglish(e.target.checked), localStorage.setItem('lockr:builds-english', e.target.checked ? '1' : '0'))}
+          />{' '}
+          English only
+        </label>
+      </div>
+      <p className="muted small">
+        {style !== 'any' && (noneOfStyle ? `None of the most played builds is mainly ${STYLE_LABEL[style].toLowerCase()}, so all are shown. ` : `Only ${STYLE_LABEL[style].toLowerCase()} builds. `)}Builds from the in-game build browser, ranked by how {SOURCE_LABEL[ctx.source]} actually played them (the build picked at the
+        start of each game). Dots: green = item wins more than others bought at that time, red = less. To use one, open Builds in game
+        and search its name.
+      </p>
+      {use.error && <p className="error">Couldn't load builds: {use.error}</p>}
+      {(!use.data || (!details.data && !details.error)) && !use.error && <p className="muted">Loading builds…</p>}
+      {use.data && details.data && shown.length === 0 && <p className="muted">No builds with enough games. Try a longer time window or wider data.</p>}
+      <div className="buildlist">
+        {details.data &&
+          shown.map((b, i) => (
+            <BuildCard
+              key={b.hero_build_id}
+              rank={i + 1}
+              use={b}
+              build={details.data!.byId.get(b.hero_build_id)!}
+              profiles={details.data!.profiles}
+              assets={assets}
+              rated={rated}
+              baseWr={baseWr}
+              onOpen={onOpen}
+            />
+          ))}
+      </div>
+    </>
+  )
+}
+
+function BuildCard(props: {
+  rank: number
+  use: BuildUse
+  build: PublishedBuild
+  profiles: Map<number, { personaname: string; avatar: string }>
+  assets: Assets
+  rated: RatedSet | null
+  baseWr: number
+  onOpen: (id: number) => void
+}) {
+  const { rank, use, build, profiles, assets, rated, baseWr, onOpen } = props
+  const [all, setAll] = useState(rank === 1)
+  const [copied, setCopied] = useState(false)
+  const hb = build.hero_build
+  const wr = use.wins / use.matches
+  const [lo, hi] = wilson(use.wins, use.matches)
+  const style = styleOf(build, assets)
+  const author = profiles.get(hb.author_account_id)
+  const known = knownPlayer(hb.author_account_id, author?.personaname)
+  const order = buildAbilityOrder(build)
+  const cats = hb.details.mod_categories.filter((c) => c.mods.some((m) => assets.itemById.has(m.ability_id)))
+  const shownCats = all ? cats : cats.slice(0, 3)
+  const days = Math.round((Date.now() / 1000 - hb.last_updated_timestamp) / 86400)
+
+  return (
+    <article className="buildcard">
+      <header>
+        <span className="buildrank">#{rank}</span>
+        <div className="buildtitle">
+          <b>
+            {hb.name || 'Untitled build'} <span className="styletag">{STYLE_LABEL[style]}</span>
+          </b>
+          <small className="muted">
+            by {author?.personaname ?? `player ${hb.author_account_id}`}
+            {known && (
+              <span className="known">
+                {' '}
+                ({known.name}
+                {known.kind === 'pro' ? ', pro' : ''})
+              </span>
+            )}{' '}
+            · updated {days <= 0 ? 'today' : `${days} days ago`} · v{hb.version}
+            {hb.language !== 0 && ` · ${LANGUAGES[hb.language] ?? 'other language'}`}
+          </small>
+        </div>
+        <div className="buildstats">
+          <div>
+            <b className={lo > baseWr ? 'good' : hi < baseWr ? 'bad' : ''}>{pct(wr)}</b>
+            <small>win</small>
+          </div>
+          <div>
+            <b>{compact(use.matches)}</b>
+            <small>games</small>
+          </div>
+          <div>
+            <b>{compact(use.players)}</b>
+            <small>players</small>
+          </div>
+        </div>
+      </header>
+      <div className="buildbody">
+        {shownCats.map((c, i) => (
+          <div key={i} className="buildcat">
+            <div className="catname" title={c.description ?? ''}>
+              {c.name || 'Items'}
+              {c.optional && <small className="muted"> optional</small>}
+            </div>
+            <div className="caticons">
+              {c.mods
+                .filter((m) => assets.itemById.has(m.ability_id))
+                .map((m, j) => {
+                  const it = assets.itemById.get(m.ability_id)!
+                  const r = rated?.byId.get(it.id)
+                  return r ? (
+                    <ItemIcon key={j} r={r} onOpen={onOpen} dot />
+                  ) : (
+                    <span key={j} className={`itemicon slot-${it.slot}`} title={`${it.name}${m.annotation ? `: ${m.annotation}` : ''}`}>
+                      <img src={it.icon} alt={it.name} />
+                    </span>
+                  )
+                })}
+            </div>
+          </div>
+        ))}
+        {cats.length > 3 && (
+          <button className="link small" onClick={() => setAll(!all)}>
+            {all ? 'show less' : `show all ${cats.length} sections`}
+          </button>
+        )}
+      </div>
+      <footer>
+        {order.max.length > 0 && (
+          <span className="small">
+            <span className="muted">Max order </span>
+            <AbilityIcons assets={assets} ids={order.max} />
+          </span>
+        )}
+        <span className="small muted">
+          ID {hb.hero_build_id}{' '}
+          <button className="link" onClick={() => navigator.clipboard.writeText(hb.name).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)))}>
+            {copied ? 'name copied' : 'copy name'}
+          </button>
+        </span>
+      </footer>
+    </article>
+  )
+}
+
+/* ---------- item detail panel ---------- */
+
+function ItemPanel(props: {
+  itemId: number
+  heroId: number
+  rated: RatedSet
+  flow: Flow
+  assets: Assets
+  onClose: () => void
+  onOpen: (id: number) => void
+  inBuild: boolean
+  onAdd: () => void
+}) {
+  const { itemId, heroId, rated, flow, assets, onClose, onOpen, inBuild, onAdd } = props
+  const r = rated.byId.get(itemId)
+  const it = assets.itemById.get(itemId)
+  if (!it) return null
+  const out = flow.edges.filter((e) => e.from_item_id === itemId && assets.itemById.has(e.to_item_id))
+  const into = flow.edges.filter((e) => e.to_item_id === itemId && assets.itemById.has(e.from_item_id))
+  const sumBy = (list: typeof out, k: 'to_item_id' | 'from_item_id') => {
+    const m = new Map<number, { wins: number; matches: number }>()
+    for (const e of list) {
+      const x = m.get(e[k]) ?? { wins: 0, matches: 0 }
+      x.wins += e.wins
+      x.matches += e.matches
+      m.set(e[k], x)
+    }
+    return [...m].sort((a, b) => b[1].matches - a[1].matches).slice(0, 6)
+  }
+  const next = sumBy(out, 'to_item_id')
+  const before = sumBy(into, 'from_item_id')
+  const nOut = out.reduce((a, e) => a + e.matches, 0)
+  const nIn = into.reduce((a, e) => a + e.matches, 0)
+
+  return (
+    <aside className="itempanel">
+      <button className="close" onClick={onClose} title="Close">
+        ×
+      </button>
+      <div className={`ipanelhead slot-${it.slot}`}>
+        <img src={it.icon} alt="" />
+        <div>
+          <b>{it.name}</b>
+          <small className="muted">
+            {it.cost.toLocaleString()} souls · tier {it.tier} · {it.slot}
+          </small>
         </div>
       </div>
+      <button className="addbuild" onClick={onAdd} disabled={inBuild}>
+        {inBuild ? 'In your build' : '+ Add to my build'}
+      </button>
+      {!r && <p className="muted small">Too few games with this item in the chosen data.</p>}
+      {r && (
+        <>
+          <div className="cards small3">
+            <Card label="Win rate" value={pct(r.wins / r.matches)} sub={`${signedPct(r.lift)}% vs ${PHASES[r.phase].name.toLowerCase()} items`} />
+            <Card label="Bought by" value={pct(r.pick, 0)} sub={`mostly in ${PHASES[r.phase].name.toLowerCase()}`} />
+            <Card label="Souls at buy" value={compact(r.soulsAtBuy)} sub={`${compact(r.matches)} games`} />
+          </div>
+          {r.vs !== null && (
+            <p className="small">
+              Against your enemy team: <span className={r.vs > 0.003 ? 'good' : r.vs < -0.003 ? 'bad' : ''}>{signedPct(r.vs)}%</span> beyond its usual effect.
+            </p>
+          )}
+          {r.wpa !== null && (
+            <p className="small muted">
+              Fair rating (win chance added in the same game state): {r.wpa >= 0 ? '+' : ''}
+              {r.wpa.toFixed(1)}
+            </p>
+          )}
+          <h4>When it’s bought</h4>
+          <div className="phasebars">
+            {PHASES.map((ph, c) => {
+              const x = r.byPhase.find((b) => b.phase === c)
+              return (
+                <div key={c} className="pbar">
+                  <span className="small">{ph.name}</span>
+                  <span className="track">
+                    <span className="fill" style={{ width: `${Math.min(100, (x?.pick ?? 0) * 100)}%` }} />
+                  </span>
+                  <span className="small">{x ? `${pct(x.pick, 0)} · ${pct(x.wr, 0)} win` : '–'}</span>
+                </div>
+              )
+            })}
+          </div>
+        </>
+      )}
+      {next.length > 0 && (
+        <>
+          <h4>Bought next</h4>
+          <MiniList list={next} total={nOut} assets={assets} onOpen={onOpen} rated={rated} />
+        </>
+      )}
+      {before.length > 0 && (
+        <>
+          <h4>Bought before</h4>
+          <MiniList list={before} total={nIn} assets={assets} onOpen={onOpen} rated={rated} />
+        </>
+      )}
+      <p className="small">
+        <a href={`#tab=builds&hero=${heroId}&have=${itemId}`}>What wins with it (Item stats)</a>
+      </p>
+    </aside>
+  )
+}
+
+function MiniList(props: { list: [number, { wins: number; matches: number }][]; total: number; assets: Assets; onOpen: (id: number) => void; rated: RatedSet }) {
+  const { list, total, assets, onOpen, rated } = props
+  return (
+    <div className="minilist">
+      {list.map(([id, x]) => {
+        const it = assets.itemById.get(id)!
+        return (
+          <button key={id} className={`itemrow slot-${it.slot}`} onClick={() => rated.byId.has(id) && onOpen(id)}>
+            <img src={it.icon} alt="" />
+            <span className="itemname">
+              {it.name}
+              <small className="muted">
+                {pct(x.matches / (total || 1), 0)} · {pct(x.wins / x.matches, 0)} win
+              </small>
+            </span>
+          </button>
+        )
+      })}
     </div>
   )
 }
+

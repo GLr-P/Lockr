@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react'
 import { BuildExplorer, Seg } from './BuildExplorer'
+import { Sidebar, TABS, type Tab } from './Sidebar'
+import { DataPicker } from './DataPicker'
+import type { Source } from './helperData'
 import { Upload } from './Upload'
+import { Patches } from './Patches'
 import { Analysis } from './Analysis'
 import { BuildHelper, MAX_ENEMIES } from './BuildHelper'
 import { MeFriends } from './MeFriends'
 import { TopPlayers } from './TopPlayers'
-import { defaultFilters, loadAssets, type Assets, type Filters } from './data'
+import { defaultFilters, loadAssets, type Assets, type Filters, type Hero } from './data'
 
 interface Route {
   heroId: number
@@ -17,7 +21,6 @@ interface Route {
   enemies: number[] // build helper
   analysed: number // analysis tab's player
 }
-type Tab = 'builds' | 'helper' | 'top' | 'me' | 'analysis' | 'upload'
 
 // The hero and chosen items live in the address (#hero=1&have=2,3) so a build can be shared as a link.
 function readRoute(): Route {
@@ -26,7 +29,8 @@ function readRoute(): Route {
     heroId: Number(q.get('hero')) || 0,
     have: (q.get('have') ?? '').split(',').map(Number).filter(Boolean),
     enemy: Number(q.get('vs')) || 0,
-    tab: (['helper', 'top', 'me', 'analysis', 'upload'] as const).find((t) => t === q.get('tab')) ?? 'builds',
+    // no tab: old shared item links (have/vs) open the item stats, everything else the build helper
+    tab: (['builds', 'helper', 'top', 'me', 'analysis', 'upload', 'patches'] as const).find((t) => t === q.get('tab')) ?? (q.get('have') || q.get('vs') ? 'builds' : 'helper'),
     enemies: (q.get('en') ?? '').split(',').map(Number).filter(Boolean).slice(0, MAX_ENEMIES),
     analysed: Number(q.get('a')) || 0,
     friend: Number(q.get('f')) || 0,
@@ -35,7 +39,7 @@ function readRoute(): Route {
 }
 function writeRoute(r: Route) {
   const q = new URLSearchParams()
-  if (r.tab !== 'builds') q.set('tab', r.tab)
+  if (r.tab !== 'helper') q.set('tab', r.tab)
   if (r.heroId) q.set('hero', String(r.heroId))
   if (r.have.length) q.set('have', r.have.join(','))
   if (r.enemy) q.set('vs', String(r.enemy))
@@ -60,6 +64,8 @@ export default function App() {
   const [error, setError] = useState('')
   const [route, setRoute] = useState<Route>(readRoute)
   const [filters, setFilters] = useState<Filters>(loadFilters)
+  const [source, setSourceState] = useState<Source>(() => (localStorage.getItem('lockr:source') as Source) || 'ranks')
+  const setSource = (s: Source) => (localStorage.setItem('lockr:source', s), setSourceState(s))
 
   useEffect(() => {
     loadAssets().then(setAssets, (e: Error) => setError(e.message))
@@ -74,99 +80,114 @@ export default function App() {
 
   const setF = <K extends keyof Filters>(k: K) => (v: Filters[K]) => setFilters((f) => ({ ...f, [k]: v }))
 
-  if (error) return <p className="error page">Couldn't reach the Deadlock API: {error}</p>
-  if (!assets) return <p className="muted page">Loading heroes and items…</p>
+  if (error) return <p className="error loading">Couldn't reach the Deadlock API: {error}</p>
+  if (!assets) return <p className="muted loading">Loading heroes and items…</p>
 
   const hero = assets.heroById.get(route.heroId)
+  const heroTab = route.tab === 'builds' || route.tab === 'helper' || route.tab === 'top'
+  const tab = TABS.find((t) => t.id === route.tab)!
+  const pickHero = (id: number) =>
+    setRoute({ ...route, heroId: id, have: id === route.heroId ? route.have : [], enemy: id === route.enemy ? 0 : route.enemy, player: id === route.heroId ? route.player : 0 })
 
   return (
-    <div className="page">
-      <header>
-        <h1>Lockr</h1>
-        <span className="muted">Deadlock build research</span>
-        <nav>
-          <Seg value={route.tab} onChange={(tab) => setRoute({ ...route, tab })} options={[['builds', 'Builds'], ['helper', 'Build helper'], ['top', 'Top players'], ['me', 'Me & friends'], ['analysis', 'Analysis'], ['upload', 'Upload']]} />
-        </nav>
-      </header>
+    <div className="shell">
+      <Sidebar tab={route.tab} setTab={(t) => setRoute({ ...route, tab: t })} hero={heroTab ? hero : undefined} />
+      <main className="main">
+        <div className="topbar">
+          <div>
+            <h1>{tab.label}</h1>
+            <p className="muted small">{tab.blurb}</p>
+          </div>
+          {route.tab !== 'upload' && route.tab !== 'patches' && (
+            <div className="toolbar filters">
+              <Seg value={filters.window} onChange={setF('window')} options={[['7d', '7 days'], ['14d', '2 weeks'], ['30d', 'Month'], ['patch', 'Since update'], ['hero', 'Since hero changed']]} />
+              <Seg value={filters.mode} onChange={setF('mode')} options={[['all', 'All'], ['ranked', 'Ranked'], ['unranked', 'Unranked']]} />
+            </div>
+          )}
+        </div>
 
-      {route.tab !== 'me' && route.tab !== 'analysis' && route.tab !== 'upload' && (
+        {heroTab && (
+          <DataPicker
+            assets={assets}
+            filters={filters}
+            setRanks={(minTier, maxTier) => setFilters((f) => ({ ...f, minTier, maxTier }))}
+            source={route.tab === 'helper' ? source : 'ranks'}
+            setSource={route.tab === 'helper' ? setSource : undefined}
+          />
+        )}
+        {heroTab && <HeroPicker assets={assets} heroId={route.heroId} onPick={pickHero} />}
+        {heroTab && hero && <HeroBanner hero={hero} />}
+
+        {route.tab === 'upload' ? (
+          <Upload />
+        ) : route.tab === 'patches' ? (
+          <Patches assets={assets} heroId={route.heroId} openHero={(id) => setRoute({ ...route, tab: 'helper', heroId: id })} />
+        ) : route.tab === 'analysis' ? (
+          <Analysis assets={assets} filters={filters} player={route.analysed} setPlayer={(analysed) => setRoute({ ...route, analysed })} />
+        ) : route.tab === 'me' ? (
+          <MeFriends assets={assets} filters={filters} player={route.friend} setPlayer={(friend) => setRoute({ ...route, friend })} />
+        ) : !hero ? (
+          <div className="empty">
+            <p>Pick a hero above to start.</p>
+          </div>
+        ) : route.tab === 'helper' ? (
+          <BuildHelper
+            assets={assets}
+            ctx={{ assets, filters, heroId: hero.id, source }}
+            enemies={route.enemies.filter((e) => e !== hero.id)}
+            setEnemies={(enemies) => setRoute({ ...route, enemies })}
+          />
+        ) : route.tab === 'top' ? (
+          <TopPlayers scope={{ assets, filters, heroId: hero.id, have: [], enemy: 0 }} player={route.player} setPlayer={(player) => setRoute({ ...route, player })} />
+        ) : (
+          <BuildExplorer
+            assets={assets}
+            filters={filters}
+            heroId={hero.id}
+            have={route.have}
+            setHave={(have) => setRoute({ ...route, have })}
+            enemy={route.enemy}
+            setEnemy={(enemy) => setRoute({ ...route, enemy })}
+          />
+        )}
+
+        <footer className="muted small">
+          Data: <a href="https://deadlock-api.com">Deadlock API</a> (community, not Valve). Pro players from <a href="https://liquipedia.net/deadlock">Liquipedia</a> (CC
+          BY-SA). Only matches someone uploaded are counted.
+        </footer>
+      </main>
+    </div>
+  )
+}
+
+function HeroPicker({ assets, heroId, onPick }: { assets: Assets; heroId: number; onPick: (id: number) => void }) {
+  const [q, setQ] = useState('')
+  const shown = q ? assets.heroes.filter((h) => h.name.toLowerCase().includes(q.toLowerCase())) : assets.heroes
+  return (
+    <div className="heropicker">
+      <input
+        className="herosearch"
+        placeholder="Find hero…"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        onKeyDown={(e) => e.key === 'Enter' && shown[0] && (onPick(shown[0].id), setQ(''))}
+      />
       <div className="heroes">
-        {assets.heroes.map((h) => (
-          <button
-            key={h.id}
-            className={h.id === route.heroId ? 'hero on' : 'hero'}
-            title={h.name}
-            onClick={() => setRoute({ ...route, heroId: h.id, have: h.id === route.heroId ? route.have : [], enemy: h.id === route.enemy ? 0 : route.enemy, player: h.id === route.heroId ? route.player : 0 })}
-          >
+        {shown.map((h) => (
+          <button key={h.id} className={h.id === heroId ? 'hero on' : 'hero'} title={h.name} onClick={() => onPick(h.id)} style={{ '--hc': h.color } as React.CSSProperties}>
             <img src={h.icon} alt={h.name} />
           </button>
         ))}
       </div>
+    </div>
+  )
+}
 
-      )}
-
-      {route.tab !== 'upload' && (
-      <div className="toolbar filters">
-        <Seg value={filters.window} onChange={setF('window')} options={[['7d', '7 days'], ['14d', '2 weeks'], ['30d', 'Month'], ['patch', 'Since update']]} />
-        <Seg value={filters.mode} onChange={setF('mode')} options={[['all', 'All'], ['ranked', 'Ranked'], ['unranked', 'Unranked']]} />
-        {route.tab !== 'me' && route.tab !== 'analysis' && (
-        <label>
-          Rank
-          <select value={filters.minTier} onChange={(e) => setF('minTier')(Number(e.target.value))}>
-            {assets.ranks.map((r) => (
-              <option key={r.tier} value={r.tier} disabled={r.tier > filters.maxTier}>
-                {r.name}
-              </option>
-            ))}
-          </select>
-          to
-          <select value={filters.maxTier} onChange={(e) => setF('maxTier')(Number(e.target.value))}>
-            {assets.ranks.map((r) => (
-              <option key={r.tier} value={r.tier} disabled={r.tier < filters.minTier}>
-                {r.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        )}
-      </div>
-      )}
-
-      {route.tab === 'upload' ? (
-        <Upload />
-      ) : route.tab === 'analysis' ? (
-        <Analysis assets={assets} filters={filters} player={route.analysed} setPlayer={(analysed) => setRoute({ ...route, analysed })} />
-      ) : hero && route.tab === 'helper' ? (
-        <BuildHelper
-          scope={{ assets, filters, heroId: hero.id, have: [], enemy: 0 }}
-          enemies={route.enemies.filter((e) => e !== hero.id)}
-          setEnemies={(enemies) => setRoute({ ...route, enemies })}
-        />
-      ) : route.tab === 'me' ? (
-        <MeFriends assets={assets} filters={filters} player={route.friend} setPlayer={(friend) => setRoute({ ...route, friend })} />
-      ) : hero && route.tab === 'top' ? (
-        <TopPlayers
-          scope={{ assets, filters, heroId: hero.id, have: [], enemy: 0 }}
-          player={route.player}
-          setPlayer={(player) => setRoute({ ...route, player })}
-        />
-      ) : hero ? (
-        <BuildExplorer
-          assets={assets}
-          filters={filters}
-          heroId={hero.id}
-          have={route.have}
-          setHave={(have) => setRoute({ ...route, have })}
-          enemy={route.enemy}
-          setEnemy={(enemy) => setRoute({ ...route, enemy })}
-        />
-      ) : (
-        <p className="muted">Pick a hero.</p>
-      )}
-
-      <footer className="muted small">
-        Data: <a href="https://deadlock-api.com">Deadlock API</a> (community, not Valve). Pro players from <a href="https://liquipedia.net/deadlock">Liquipedia</a> (CC BY-SA). Only matches someone uploaded are counted.
-      </footer>
+function HeroBanner({ hero }: { hero: Hero }) {
+  return (
+    <div className="herobanner" style={{ '--hc': hero.color, backgroundImage: hero.background ? `url(${hero.background})` : undefined } as React.CSSProperties}>
+      {hero.card && <img src={hero.card} alt="" />}
+      <h2>{hero.name}</h2>
     </div>
   )
 }
