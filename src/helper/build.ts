@@ -197,16 +197,10 @@ export function suggestBuild(x: SuggestInput): Build {
     for (const s of situ[ph] ?? []) if (take(s.id)) optional[ph].push({ id: s.id, note: situWhy(assets.itemById.get(s.id)) || s.why })
   }
 
-  const DESC = [
-    'Start with the first items in order, then pick a spike to rush.',
-    'Finish your power spike first.',
-    'Core items for team fights.',
-    'Big items to finish the build.',
-  ]
   const cats: BCat[] = []
   for (let ph = 0; ph < 4; ph++) {
-    cats.push(cat(PHASE_NAMES[ph], ph, false, mains[ph].map((id) => ({ id, note: notes.get(id) })), `${PHASE_RANGE[ph]}. ${DESC[ph]}`))
-    if (optional[ph].length) cats.push(cat(`${PHASE_NAMES[ph]} options`, ph, true, optional[ph], 'Swap in when the game calls for it.'))
+    cats.push(cat(PHASE_NAMES[ph], ph, false, mains[ph].map((id) => ({ id, note: notes.get(id) })), PHASE_RANGE[ph]))
+    if (optional[ph].length) cats.push(cat(`${PHASE_NAMES[ph]} options`, ph, true, optional[ph]))
   }
   return { name: `${hero.name} (Lockr suggested)`, desc: 'Suggested by Lockr from recent Oracle+ games.', cats, abilities: x.abilities }
 }

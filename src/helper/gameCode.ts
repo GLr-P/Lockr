@@ -132,28 +132,32 @@ const fromB64 = (s: string) => {
 
 /* ---------- build ---------- */
 
-// In-game panel layout, measured from popular published builds: the build page is about 1,030 wide and categories flow
-// left to right; each item takes about 111 across, one row of items is about 145 tall and each extra row about 135.
-// Two categories that fit together share a row (e.g. a phase and its options), splitting the width.
-const ROW_W = 1018
-const ITEM_W = 111
-const PER_ROW = 9
+// In-game panel layout, measured from an in-game screenshot of a pasted build: a category box is 12 + 81.75 per item wide,
+// one row of items is 178.5 tall, the page fits about 1,060 across. A box narrower than its title + description wraps
+// the header and pushes the items out of view, so every box is at least as wide as its header. A category shares a line
+// with the next one when both fit (e.g. a phase and its options); each line is stretched to the full width.
+const ROW_W = 1060
+const GAP = 12
+const PAD = 12
+const ITEM_W = 81.75
+const itemsW = (n: number) => PAD + ITEM_W * Math.max(n, 1)
+const headerW = (c: { name: string; desc?: string; optional?: boolean }) => 40 + 10 * c.name.length + (c.optional ? 90 : 0) + 7.5 * (c.desc ?? '').length
 const heightFor = (n: number, w: number) => {
-  const perRow = Math.max(1, Math.floor((w - 4) / ITEM_W))
-  return n ? 150 + 135 * (Math.ceil(n / perRow) - 1) : 110
+  const perRow = Math.max(1, Math.floor((w - PAD) / ITEM_W))
+  return 178.5 + 112.125 * (Math.ceil(Math.max(n, 1) / perRow) - 1)
 }
-/** Width and height for every category: pairs of neighbours share a row when their items fit in one line. */
-export function layout(cats: { items: unknown[] }[]): { width: number; height: number }[] {
+/** Width and height for every category, in order. */
+export function layout(cats: { name: string; desc?: string; optional?: boolean; items: unknown[] }[]): { width: number; height: number }[] {
+  const natural = cats.map((c) => Math.min(ROW_W, Math.max(itemsW(c.items.length), headerW(c))))
   const out: { width: number; height: number }[] = []
   for (let i = 0; i < cats.length; i++) {
-    const a = cats[i].items.length
-    const b = cats[i + 1]?.items.length ?? 0
-    if (a && b && a + b <= PER_ROW) {
-      const extra = ROW_W - ITEM_W * (a + b)
-      const wa = Math.round(ITEM_W * a + (extra * a) / (a + b))
-      out.push({ width: wa, height: 150 }, { width: ROW_W - wa, height: 150 })
+    if (i + 1 < cats.length && natural[i] + natural[i + 1] + GAP <= ROW_W) {
+      const wa = Math.round(natural[i] + ((ROW_W - GAP - natural[i] - natural[i + 1]) * natural[i]) / (natural[i] + natural[i + 1]))
+      const wb = ROW_W - GAP - wa
+      const h = Math.max(heightFor(cats[i].items.length, wa), heightFor(cats[i + 1].items.length, wb))
+      out.push({ width: wa, height: h }, { width: wb, height: h })
       i++
-    } else out.push({ width: 1030, height: heightFor(a, 1030) })
+    } else out.push({ width: ROW_W, height: heightFor(cats[i].items.length, ROW_W) })
   }
   return out
 }
