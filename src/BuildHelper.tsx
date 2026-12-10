@@ -118,7 +118,7 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
   const auto = useMemo(() => (rated && soulClockV ? autoBuild(rated, assets, hero, soulClockV, ctx.source !== 'ranks', style === 'spirit' ? 'spirit' : style === 'gun' ? 'weapon' : undefined, openIds) : null), [rated, soulClockV, assets, hero, ctx.source, style, openIds])
   const routes = useMemo((): Route[][] => {
     if (!ratedAll || !soulClockV || !openIds.length) return []
-    const minN = ctx.source !== 'ranks' ? MIN_GAMES.few : MIN_GAMES.ranks
+    const minN = ctx.source !== 'ranks' ? MIN_GAMES.few : ratedAll.minN
     return (['weapon', 'spirit', 'vitality'] as const).map((sl) => spikeRoutes(sl, openIds, ratedAll, assets, soulClockV, minN))
   }, [ratedAll, soulClockV, openIds, assets, ctx.source])
   const situ = useMemo(() => (rated && auto ? situationalByPhase(rated, assets, new Set([...auto.steps.lane, ...auto.steps.early, ...auto.steps.mid, ...auto.steps.late])) : null), [rated, auto, assets])

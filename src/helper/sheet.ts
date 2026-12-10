@@ -230,7 +230,7 @@ export function mainSlotOf(ids: number[], assets: Assets): Slot {
 export const STAPLE_PICK = 0.5
 
 export function autoBuild(rated: RatedSet, assets: Assets, hero: Hero, clock: Clock, fewPlayers: boolean, mainSlotIn?: Slot, opening: number[] = []): { steps: SheetSteps; spike: SpikePlan | null; spikes: SpikePlan[] } {
-  const minN = fewPlayers ? MIN_GAMES.few : MIN_GAMES.ranks
+  const minN = fewPlayers ? MIN_GAMES.few : rated.minN
   const ok = (r: Rated) => r.matches >= minN && !SITU_CLASSES.has(r.item.className)
   const lux = rated.items.filter((r) => ok(r) && r.item.tier >= 3 && r.points >= 30 && r.pick >= 0.03) // rare items' win rates are mostly luck
   const mainSlot = mainSlotIn ?? mainSlotOf([...lux].sort((x, y) => y.score - x.score).slice(0, 8).map((r) => r.item.id), assets)
@@ -325,7 +325,7 @@ const SAFETY = ['upgrade_regenerating_bullet_shield', 'upgrade_spirit_bubble', '
  * roaming, sustain and safety that fit in the next few minutes of souls.
  */
 export function nextPaths(owned: number[], rated: RatedSet, assets: Assets, hero: Hero, clock: Clock, fewPlayers: boolean): NextPath[] {
-  const minN = fewPlayers ? MIN_GAMES.few : MIN_GAMES.ranks
+  const minN = fewPlayers ? MIN_GAMES.few : rated.minN
   const ownedCost = spent(owned, assets)
   const now = clock.minuteAt(ownedCost)
   const out: NextPath[] = spikeOptions(owned, mainSlotOf(owned, assets), rated, assets, hero, clock, minN).map((p) => ({

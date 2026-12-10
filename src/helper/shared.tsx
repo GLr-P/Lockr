@@ -109,7 +109,7 @@ export function rate(
     return { ...r, score: sc.rating, points: sc.points, parts: sc.parts }
   })
 
-  const minN = source === 'ranks' ? MIN_GAMES.ranks : MIN_GAMES.few
+  const minN = source === 'ranks' ? minGamesFor(games) : MIN_GAMES.few
   const phases = PHASES.map((ph, c) => {
     const here = items.filter((r) => r.phase === c).sort((a, b) => b.score - a.score)
     const core = here
@@ -119,10 +119,13 @@ export function rate(
     return { ...ph, core, options: here.filter((r) => !core.includes(r)).slice(0, 6), wr: colWr[c], reached: games }
   })
   const counters = enemies.length ? items.filter((r) => r.vs !== null && r.vs > 0.003 && r.matches >= minN).sort((a, b) => b.vs! - a.vs!).slice(0, 8) : []
-  return { items, byId: new Map(items.map((r) => [r.item.id, r])), phases, counters, baseWr }
+  return { items, byId: new Map(items.map((r) => [r.item.id, r])), phases, counters, baseWr, minN }
 }
 /** Games an item needs before it's suggested as core (a sample, not a popularity bar). */
 export const MIN_GAMES = { ranks: 150, few: 8 }
+/** Rank data: 150 games, but at most 5% of the games there are (at least 20), so a small rank range like Eternus
+ *  on one playstyle (a few hundred games) still gets a full build instead of empty phases. */
+export const minGamesFor = (games: number) => Math.min(MIN_GAMES.ranks, Math.max(20, Math.round(games * 0.05)))
 export type RatedSet = ReturnType<typeof rate>
 
 export function topAbilityOrders(seqs: AbilitySeq[]) {
