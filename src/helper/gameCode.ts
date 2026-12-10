@@ -132,10 +132,31 @@ const fromB64 = (s: string) => {
 
 /* ---------- build ---------- */
 
-// in-game panel size: 12 px + 81.75 per item column, up to 13 per row
-const PER_ROW = 13
-const fitWidth = (n: number) => 12 + 81.75 * Math.min(Math.max(n, 1), PER_ROW)
-const fitHeight = (n: number) => 178.5 + 112.125 * (Math.ceil(Math.max(n, 1) / PER_ROW) - 1)
+// In-game panel layout, measured from popular published builds: the build page is about 1,030 wide and categories flow
+// left to right; each item takes about 111 across, one row of items is about 145 tall and each extra row about 135.
+// Two categories that fit together share a row (e.g. a phase and its options), splitting the width.
+const ROW_W = 1018
+const ITEM_W = 111
+const PER_ROW = 9
+const heightFor = (n: number, w: number) => {
+  const perRow = Math.max(1, Math.floor((w - 4) / ITEM_W))
+  return n ? 150 + 135 * (Math.ceil(n / perRow) - 1) : 110
+}
+/** Width and height for every category: pairs of neighbours share a row when their items fit in one line. */
+export function layout(cats: { items: unknown[] }[]): { width: number; height: number }[] {
+  const out: { width: number; height: number }[] = []
+  for (let i = 0; i < cats.length; i++) {
+    const a = cats[i].items.length
+    const b = cats[i + 1]?.items.length ?? 0
+    if (a && b && a + b <= PER_ROW) {
+      const extra = ROW_W - ITEM_W * (a + b)
+      const wa = Math.round(ITEM_W * a + (extra * a) / (a + b))
+      out.push({ width: wa, height: 150 }, { width: ROW_W - wa, height: 150 })
+      i++
+    } else out.push({ width: 1030, height: heightFor(a, 1030) })
+  }
+  return out
+}
 // k-th point spent on one ability: unlock (type 2) then upgrades costing 1, 2 and 5 points (type 1)
 const STEPS = [
   { t: 2, d: -1 },
@@ -148,7 +169,8 @@ export const MAX_CODE_BYTES = 16000
 
 export function buildMessage(b: CodeBuild): Uint8Array {
   const details = new Writer()
-  for (const c of b.categories) {
+  const sizes = layout(b.categories)
+  b.categories.forEach((c, ci) => {
     const cw = new Writer()
     for (const it of c.items) {
       const mw = new Writer().v(1, it.id)
@@ -156,11 +178,11 @@ export function buildMessage(b: CodeBuild): Uint8Array {
       if (it.imbue) mw.v(5, it.imbue)
       cw.b(1, mw.bytes())
     }
-    cw.s(2, c.name).s(3, c.desc ?? '').f32(4, c.width ?? fitWidth(c.items.length))
-    cw.f32(5, c.height ?? fitHeight(c.items.length))
+    cw.s(2, c.name).s(3, c.desc ?? '').f32(4, c.width ?? sizes[ci].width)
+    cw.f32(5, c.height ?? sizes[ci].height)
     if (c.optional) cw.v(6, 1)
     details.b(1, cw.bytes())
-  }
+  })
   if (b.abilities.length) {
     const aw = new Writer()
     const count = new Map<number, number>()
