@@ -1,6 +1,6 @@
 // Display pieces for habits.ts: win-rate bars per bucket, the form strip, personal records and the week-by-week cards.
 import type { Assets } from './data'
-import { form, records, weeks, type Bucket } from './habits'
+import { calendar, form, learning, records, weeks, winsVsLosses, type Bucket } from './habits'
 import { won, type MatchRow } from './me'
 import { pct, wilson } from './stats'
 
@@ -120,5 +120,133 @@ export function Weeks({ rows }: { rows: MatchRow[] }) {
         </div>
       ))}
     </div>
+  )
+}
+
+/** What changes between wins and losses, per game. */
+export function WinsLosses({ rows }: { rows: MatchRow[] }) {
+  const r = winsVsLosses(rows)
+  if (r.wins < 5 || r.losses < 5) return null
+  // the stat that drops the most in losses (ignoring game length)
+  const worst = [...r.rows].filter((x) => x.key !== 'len').sort((a, b) => (b.low ? b.gap : -b.gap) - (a.low ? a.gap : -a.gap))[0]
+  return (
+    <>
+      <p className="small">
+        Biggest change when you lose: <b className="bad">{worst.label.toLowerCase()}</b> ({worst.fmt(worst.win)} in wins, {worst.fmt(worst.loss)} in losses).
+      </p>
+      <div className="tablewrap">
+        <table className="items compare">
+          <thead>
+            <tr>
+              <th>Per game</th>
+              <th>Wins ({r.wins})</th>
+              <th>Losses ({r.losses})</th>
+              <th>Change</th>
+            </tr>
+          </thead>
+          <tbody>
+            {r.rows.map((x) => {
+              const bad = x.key !== 'len' && (x.low ? x.gap >= 0.15 : x.gap <= -0.15)
+              return (
+                <tr key={x.key}>
+                  <td>{x.label}</td>
+                  <td>{x.fmt(x.win)}</td>
+                  <td>{x.fmt(x.loss)}</td>
+                  <td className={bad ? 'bad' : 'muted'}>
+                    {x.gap >= 0 ? '+' : ''}
+                    {Math.round(x.gap * 100)}%
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
+  )
+}
+
+/** First half vs second half of the games on each hero. */
+export function Learning({ rows, assets }: { rows: MatchRow[]; assets: Assets }) {
+  const ls = learning(rows).slice(0, 12)
+  if (!ls.length) return <p className="muted small">No hero with 10+ games yet.</p>
+  return (
+    <>
+      <div className="tablewrap">
+        <table className="items compare">
+          <thead>
+            <tr>
+              <th>Hero</th>
+              <th>Games</th>
+              <th>Win rate: first half → last half</th>
+              <th>KDA: first half → last half</th>
+            </tr>
+          </thead>
+          <tbody>
+            {ls.map((l) => {
+              const h = assets.heroById.get(l.heroId)
+              const dw = l.secondWr - l.firstWr
+              const dk = l.secondKda - l.firstKda
+              return (
+                <tr key={l.heroId} className="plain">
+                  <td className="who">
+                    {h?.icon && <img src={h.icon} alt="" />}
+                    {h?.name}
+                  </td>
+                  <td>{l.games}</td>
+                  <td>
+                    {pct(l.firstWr, 0)} → <b className={dw >= 0.08 ? 'good' : dw <= -0.08 ? 'bad' : ''}>{pct(l.secondWr, 0)}</b>
+                  </td>
+                  <td>
+                    {l.firstKda.toFixed(1)} → <b className={dk >= 0.5 ? 'good' : dk <= -0.5 ? 'bad' : ''}>{l.secondKda.toFixed(1)}</b>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">Your 12 most played heroes with 10+ games, each one's games split in two by date. Green or red when the later half is clearly better or worse.</p>
+    </>
+  )
+}
+
+/** Activity calendar: one square per day, darker = more games, border colour = won or lost more that day. */
+export function Calendar({ rows }: { rows: MatchRow[] }) {
+  const cols = calendar(rows)
+  const max = Math.max(1, ...cols.flat().map((c) => c.games))
+  const days = cols.flat().filter((c) => c.games)
+  if (!days.length) return <p className="muted small">No games in the last 16 weeks.</p>
+  const busiest = [...days].sort((a, b) => b.games - a.games)[0]
+  return (
+    <>
+      <div className="calendar">
+        <div className="calrows">
+          {['Mon', '', 'Wed', '', 'Fri', '', 'Sun'].map((d, i) => (
+            <small key={i} className="muted">
+              {d}
+            </small>
+          ))}
+        </div>
+        {cols.map((col, w) => (
+          <div key={w} className="calcol">
+            {col.map((c) => {
+              const wr = c.games ? c.wins / c.games : 0
+              return (
+                <span
+                  key={c.day.getTime()}
+                  className={`calday${c.future ? ' future' : ''}${c.games ? (wr > 0.5 ? ' up' : wr < 0.5 ? ' down' : ' even') : ''}`}
+                  style={c.games ? { opacity: 0.35 + 0.65 * (c.games / max) } : undefined}
+                  title={`${c.day.toLocaleDateString()}: ${c.games ? `${c.games} games, ${c.wins}-${c.games - c.wins}` : 'no games'}`}
+                />
+              )
+            })}
+          </div>
+        ))}
+      </div>
+      <p className="muted small">
+        {days.length} days played in 16 weeks · busiest: {busiest.day.toLocaleDateString()} ({busiest.games} games). Green: won more than lost that day, red: lost more. Brighter: more games.
+      </p>
+    </>
   )
 }

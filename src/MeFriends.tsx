@@ -30,7 +30,7 @@ import type { Scope } from './queries'
 import { compact, pct, wilson } from './stats'
 import { GroupBuild, RankBadge } from './TopPlayers'
 import { form } from './habits'
-import { FormStrip, Records, Weeks } from './HabitsView'
+import { Calendar, FormStrip, Records, Weeks } from './HabitsView'
 
 const timeAgo = (unix: number) => {
   const d = (Date.now() / 1000 - unix) / 86400
@@ -256,6 +256,7 @@ function Overview({ assets, filters, list, me, onOpen }: { assets: Assets; filte
           </div>
         </>
       )}
+      <Squad assets={assets} players={data.data} onOpen={onOpen} />
       <h3>Everyone</h3>
       <div className="tablewrap">
       <table className="items players">
@@ -382,6 +383,8 @@ function PlayerPage(props: {
           <RankTrend rows={both} assets={assets} />
           <h3>Week by week</h3>
           <Weeks rows={hist.data ? normalGames(hist.data) : []} />
+          <h3>When they play</h3>
+          <Calendar rows={hist.data ? normalGames(hist.data) : []} />
           <h3>Personal records</h3>
           <Records rows={rows} assets={assets} />
           <h3>Compared with every rank</h3>
@@ -605,3 +608,77 @@ function Recent({ rows, assets }: { rows: MatchRow[]; assets: Assets }) {
   )
 }
 
+
+/** Games two or more saved players played on the same team: record by squad size and the latest games with everyone's hero. */
+function Squad({ assets, players, onOpen }: { assets: Assets; players: { p: SavedPlayer; rows: MatchRow[] }[]; onOpen: (id: number) => void }) {
+  const [n, setN] = useState(10)
+  const games = useMemo(() => {
+    const by = new Map<number, { p: SavedPlayer; m: MatchRow }[]>()
+    for (const { p, rows } of players) for (const m of rows) by.set(m.match_id, [...(by.get(m.match_id) ?? []), { p, m }])
+    return [...by.values()]
+      .map((g) => {
+        // only teammates: the biggest group on one team
+        const teams = new Map<number, typeof g>()
+        for (const x of g) teams.set(x.m.player_team, [...(teams.get(x.m.player_team) ?? []), x])
+        return [...teams.values()].sort((a, b) => b.length - a.length)[0]
+      })
+      .filter((g) => g.length >= 2)
+      .sort((a, b) => b[0].m.start_time - a[0].m.start_time)
+  }, [players])
+  if (!games.length) return null
+  const sizes = [2, 3, 4, 5, 6]
+    .map((k) => {
+      const g = games.filter((x) => x.length === k)
+      return { k, games: g.length, wins: g.filter((x) => won(x[0].m)).length }
+    })
+    .filter((x) => x.games)
+  return (
+    <>
+      <h3>Squad games</h3>
+      <div className="bestof">
+        {sizes.map((s) => (
+          <div key={s.k} className="record">
+            <small className="muted">{s.k} of you together</small>
+            <b className={s.games >= 5 ? (s.wins / s.games > 0.55 ? 'good' : s.wins / s.games < 0.45 ? 'bad' : '') : ''}>{pct(s.wins / s.games, 0)}</b>
+            <span className="small">
+              {s.wins}-{s.games - s.wins}
+            </span>
+          </div>
+        ))}
+      </div>
+      <div className="tablewrap">
+        <table className="items recent squad">
+          <tbody>
+            {games.slice(0, n).map((g) => {
+              const w = won(g[0].m)
+              return (
+                <tr key={g[0].m.match_id} className="plain">
+                  <td className={`result ${w ? 'good' : 'bad'}`}>{w ? 'Win' : 'Loss'}</td>
+                  <td>
+                    {g.map(({ p, m }) => {
+                      const h = assets.heroById.get(m.hero_id)
+                      return (
+                        <button key={p.accountId} className="link squadwho" onClick={() => onOpen(p.accountId)} title={`${p.name} on ${h?.name}: ${m.player_kills}/${m.player_deaths}/${m.player_assists}, ${compact(m.net_worth)} souls`}>
+                          {h?.icon && <img className="mini" src={h.icon} alt="" />}
+                          {p.name} <span className="muted small">{m.player_kills}/{m.player_deaths}/{m.player_assists}</span>
+                        </button>
+                      )
+                    })}
+                  </td>
+                  <td>{Math.round(g[0].m.match_duration_s / 60)} min</td>
+                  <td className="muted">{g[0].m.match_mode === 4 ? 'Ranked' : 'Unranked'}</td>
+                  <td className="muted">{timeAgo(g[0].m.start_time)}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      {games.length > n && (
+        <button className="link" onClick={() => setN(n + 20)}>
+          Show more ({games.length - n} left)
+        </button>
+      )}
+    </>
+  )
+}

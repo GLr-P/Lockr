@@ -6,7 +6,8 @@ import { Seg, useLoad } from './BuildExplorer'
 import { get } from './api'
 import { filterParams, type Assets, type Filters } from './data'
 import { afterResult, byDay, byHour, byLength, bySessionGame } from './habits'
-import { Bars, Weeks } from './HabitsView'
+import { Bars, Learning, Weeks, WinsLosses } from './HabitsView'
+import { Timeline } from './Timeline'
 import { matchHistory, meId, normalGames, playerRank, savedPlayers, won, type MatchRow } from './me'
 import { playerItems } from './players'
 import { baseStats, itemStats, type Scope } from './queries'
@@ -193,12 +194,17 @@ export function Analysis({ assets, filters, player, setPlayer, openHero }: { ass
           <p className="muted small">Click a hero for the full breakdown. Few games swing win rates a lot.</p>
 
           {mineHero && peerHero && <HeroBreakdown assets={assets} heroId={heroId} me={mineHero} peer={peerHero} versusLabel={versusLabel} />}
+          {mineHero && <Timeline assets={assets} accountId={id} heroId={heroId} anyRank={anyRank} peerF={peerF} versusLabel={versusLabel} />}
           {mineHero && <ItemAdvice assets={assets} accountId={id} heroId={heroId} anyRank={anyRank} peerF={peerF} games={mineHero.matches_played} />}
 
           {peers.data && <Overall heroes={heroes} peerBy={peerBy} versusLabel={versusLabel} />}
           {peers.data && <TryHeroes assets={assets} heroes={heroes} peers={peers.data} versusLabel={versusLabel} openHero={openHero} />}
 
+          <h3>Wins vs losses</h3>
+          <WinsLosses rows={normalGames(mine.data!.hist)} />
           <Habits rows={normalGames(mine.data!.hist)} />
+          <h3>Getting better?</h3>
+          <Learning rows={normalGames(mine.data!.hist)} assets={assets} />
 
           <h3>Week by week</h3>
           <Weeks rows={normalGames(mine.data!.hist)} />

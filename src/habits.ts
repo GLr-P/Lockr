@@ -150,3 +150,75 @@ export function weeks(rows: MatchRow[], n = 8, now = Date.now() / 1000) {
     }
   })
 }
+
+/** Average per-game numbers in wins and in losses: what changes when the player loses. */
+export function winsVsLosses(rows: MatchRow[]) {
+  const avg = (g: MatchRow[], f: (m: MatchRow) => number) => (g.length ? g.reduce((a, m) => a + f(m), 0) / g.length : 0)
+  const w = rows.filter(won)
+  const l = rows.filter((m) => !won(m))
+  const min = (m: MatchRow) => Math.max(1, m.match_duration_s / 60)
+  const stats: { key: string; label: string; f: (m: MatchRow) => number; low?: boolean; fmt: (v: number) => string }[] = [
+    { key: 'k', label: 'Kills', f: (m) => m.player_kills, fmt: (v) => v.toFixed(1) },
+    { key: 'd', label: 'Deaths', f: (m) => m.player_deaths, low: true, fmt: (v) => v.toFixed(1) },
+    { key: 'a', label: 'Assists', f: (m) => m.player_assists, fmt: (v) => v.toFixed(1) },
+    { key: 'spm', label: 'Souls per minute', f: (m) => m.net_worth / min(m), fmt: (v) => String(Math.round(v)) },
+    { key: 'lhm', label: 'Last hits per minute', f: (m) => m.last_hits / min(m), fmt: (v) => v.toFixed(1) },
+    { key: 'dpm', label: 'Deaths per 10 minutes', f: (m) => (m.player_deaths / min(m)) * 10, low: true, fmt: (v) => v.toFixed(1) },
+    { key: 'len', label: 'Game length (min)', f: (m) => m.match_duration_s / 60, fmt: (v) => v.toFixed(0) },
+  ]
+  return {
+    wins: w.length,
+    losses: l.length,
+    rows: stats.map((s) => {
+      const a = avg(w, s.f)
+      const b = avg(l, s.f)
+      return { ...s, win: a, loss: b, gap: a ? b / a - 1 : 0 }
+    }),
+  }
+}
+
+/** For each hero with enough games: the first half of the player's games vs the second half (is it getting better?). */
+export function learning(rows: MatchRow[], minGames = 10) {
+  const by = new Map<number, MatchRow[]>()
+  for (const m of [...rows].sort((a, b) => a.start_time - b.start_time)) by.set(m.hero_id, [...(by.get(m.hero_id) ?? []), m])
+  const kda = (g: MatchRow[]) => g.reduce((a, m) => a + m.player_kills + m.player_assists, 0) / Math.max(1, g.reduce((a, m) => a + m.player_deaths, 0))
+  return [...by]
+    .filter(([, g]) => g.length >= minGames)
+    .map(([heroId, g]) => {
+      const half = Math.floor(g.length / 2)
+      const first = g.slice(0, half)
+      const second = g.slice(g.length - half)
+      return {
+        heroId,
+        games: g.length,
+        firstWr: first.filter(won).length / first.length,
+        secondWr: second.filter(won).length / second.length,
+        firstKda: kda(first),
+        secondKda: kda(second),
+        half,
+      }
+    })
+    .sort((a, b) => b.games - a.games)
+}
+
+/** Games per day for the last `weeks` weeks, Monday-first columns (for the activity calendar). Days are local dates. */
+export function calendar(rows: MatchRow[], weeks = 16, now = new Date()) {
+  const key = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+  const dow = (now.getDay() + 6) % 7
+  const first = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dow - (weeks - 1) * 7) // a Monday
+  const cells = new Map<string, { games: number; wins: number }>()
+  for (const m of rows) {
+    const d = new Date(m.start_time * 1000)
+    if (d < first) continue
+    const c = cells.get(key(d)) ?? { games: 0, wins: 0 }
+    c.games++
+    if (won(m)) c.wins++
+    cells.set(key(d), c)
+  }
+  return Array.from({ length: weeks }, (_, w) =>
+    Array.from({ length: 7 }, (_, d) => {
+      const day = new Date(first.getFullYear(), first.getMonth(), first.getDate() + w * 7 + d)
+      return { day, ...(cells.get(key(day)) ?? { games: 0, wins: 0 }), future: day > now }
+    }),
+  )
+}

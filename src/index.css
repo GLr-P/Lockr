@@ -2922,3 +2922,29 @@ span.itemicon {
 .trylist button { display: flex; gap: 8px; align-items: center; text-align: left; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); cursor: pointer; }
 .trylist button:hover { border-color: var(--accent); }
 .trylist img { width: 34px; height: 34px; object-fit: contain; }
+
+/* timeline, soul sources, calendar */
+.soulchart { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
+.soulchart svg { width: 100%; height: auto; display: block; }
+.soulchart .grid { stroke: var(--line); stroke-width: 1; }
+.soulchart .axis { fill: var(--muted); font-size: 11px; }
+.soulchart .endlabel { fill: var(--text); font-size: 12px; font-weight: 600; }
+.soulchart .cross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.charttip { min-height: 18px; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: middle; margin: 0 3px 0 6px; }
+.srcbars { max-width: 640px; }
+.srcrow { display: grid; grid-template-columns: 150px 1fr 70px; gap: 8px; align-items: center; font-size: 13px; padding: 3px 0; }
+.srcpair { display: flex; flex-direction: column; gap: 2px; }
+.srcpair .bartrack { height: 7px; }
+.srcnums { display: flex; gap: 6px; justify-content: flex-end; align-items: baseline; }
+.calendar { display: flex; gap: 3px; margin: 8px 0; overflow-x: auto; }
+.calrows, .calcol { display: grid; grid-template-rows: repeat(7, 14px); gap: 3px; }
+.calrows small { font-size: 9px; line-height: 14px; padding-right: 4px; }
+.calday { width: 14px; height: 14px; border-radius: 3px; background: var(--panel2); }
+.calday.future { visibility: hidden; }
+.calday.up { background: var(--good); }
+.calday.down { background: var(--bad); }
+.calday.even { background: var(--muted); }
+.squad td .mini { margin-right: 3px; }
+.squadwho { margin-right: 14px; white-space: nowrap; }
+.items.squad td:nth-child(2) { text-align: left; }
