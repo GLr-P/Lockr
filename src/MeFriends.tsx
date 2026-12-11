@@ -12,6 +12,7 @@ import {
   mateStats,
   matchHistory,
   meId,
+  normalGames,
   parseAccount,
   playerRank,
   saveCurrent,
@@ -28,6 +29,8 @@ import { steamProfiles, type SteamProfile } from './players'
 import type { Scope } from './queries'
 import { compact, pct, wilson } from './stats'
 import { GroupBuild, RankBadge } from './TopPlayers'
+import { form } from './habits'
+import { FormStrip, Records, Weeks } from './HabitsView'
 
 const timeAgo = (unix: number) => {
   const d = (Date.now() / 1000 - unix) / 86400
@@ -179,14 +182,82 @@ function Overview({ assets, filters, list, me, onOpen }: { assets: Assets; filte
         list.map(async (p) => {
           const [hist, rank] = await Promise.all([matchHistory(p.accountId).catch(() => [] as MatchRow[]), playerRank(p.accountId).catch(() => null)])
           const rows = inScope(hist, filters, assets)
-          return { p, s: summarize(rows), heroes: byHero(rows).slice(0, 3), rank }
+          const f = form(rows)
+          return { p, s: summarize(rows), heroes: byHero(rows).slice(0, 3), rank, streak: f.current, rows }
         }),
       ),
     [list.map((p) => p.accountId).join(','), filters],
   )
+  // playing together: my record with each saved friend (my own mate stats)
+  const together = useLoad(async () => {
+    if (!me || list.length < 2) return []
+    const mates = await mateStats(me, filters, assets)
+    return mates.filter((m) => list.some((p) => p.accountId === m.mate_id && p.accountId !== me))
+  }, [me, list.map((p) => p.accountId).join(','), filters])
   if (!data.data) return <p className="muted">Loading everyone's games…</p>
+  const active = data.data.filter((x) => x.s.games >= 5)
+  const leader = (label: string, f: (x: (typeof active)[number]) => number, show: (x: (typeof active)[number]) => string, sub: (x: (typeof active)[number]) => string) => {
+    const x = [...active].sort((a, b) => f(b) - f(a))[0]
+    return x ? { label, x, value: show(x), sub: sub(x) } : null
+  }
+  const leaders = [
+    leader('Best win rate', (x) => wilson(x.s.wins, x.s.games)[0], (x) => pct(x.s.wins / x.s.games), (x) => `${x.s.wins}-${x.s.games - x.s.wins}`),
+    leader('Best KDA', (x) => x.s.kda, (x) => x.s.kda.toFixed(2), (x) => `${x.s.games} games`),
+    leader('Most souls per minute', (x) => x.s.soulsPerMin, (x) => Math.round(x.s.soulsPerMin).toLocaleString(), (x) => `${x.s.games} games`),
+    leader('Most games', (x) => x.s.games, (x) => String(x.s.games), (x) => `last ${timeAgo(x.s.lastPlayed)}`),
+    leader('Hottest streak', (x) => (x.streak?.won ? x.streak.n : 0), (x) => (x.streak?.won ? `${x.streak.n} wins` : '–'), () => 'in a row right now'),
+    leader('Most heroes played', (x) => byHero(x.rows).length, (x) => String(byHero(x.rows).length), () => 'different heroes'),
+  ].filter((l): l is NonNullable<typeof l> => l !== null)
+  const meRow = data.data.find((x) => x.p.accountId === me)
+  const meWr = meRow && meRow.s.games ? meRow.s.wins / meRow.s.games : 0.5
   return (
-    <div className="tablewrap">
+    <div>
+      {active.length > 1 && (
+        <>
+          <h3>Who's best</h3>
+          <div className="bestof">
+            {leaders.map((l) => (
+              <button key={l.label} className="record" onClick={() => onOpen(l.x.p.accountId)}>
+                <small className="muted">{l.label}</small>
+                <b>{l.value}</b>
+                <span className="small">
+                  {l.x.p.avatar && <img className="av" src={l.x.p.avatar} alt="" />}
+                  {l.x.p.name}
+                </span>
+                <small className="muted">{l.sub}</small>
+              </button>
+            ))}
+          </div>
+          <p className="muted small">Among players with 5+ games in the time window. Win rate counts how sure it is, so a lucky 4-1 doesn't win.</p>
+        </>
+      )}
+      {me > 0 && (together.data?.length ?? 0) > 0 && (
+        <>
+          <h3>Playing together</h3>
+          <div className="bestof">
+            {together.data!
+              .sort((a, b) => b.matches_played - a.matches_played)
+              .map((m) => {
+                const p = list.find((x) => x.accountId === m.mate_id)!
+                const wr = m.wins / m.matches_played
+                const [lo, hi] = wilson(m.wins, m.matches_played)
+                return (
+                  <button key={m.mate_id} className="record" onClick={() => onOpen(m.mate_id)}>
+                    <small className="muted">You and {p.name}</small>
+                    <b className={lo > meWr ? 'good' : hi < meWr ? 'bad' : ''}>{pct(wr, 0)}</b>
+                    <span className="small">
+                      {p.avatar && <img className="av" src={p.avatar} alt="" />}
+                      {m.wins}-{m.matches_played - m.wins} together
+                    </span>
+                    <small className="muted">your overall: {pct(meWr, 0)}</small>
+                  </button>
+                )
+              })}
+          </div>
+        </>
+      )}
+      <h3>Everyone</h3>
+      <div className="tablewrap">
       <table className="items players">
         <thead>
           <tr>
@@ -225,6 +296,7 @@ function Overview({ assets, filters, list, me, onOpen }: { assets: Assets; filte
             ))}
         </tbody>
       </table>
+      </div>
       <p className="muted small">Time window and ranked/unranked come from the filters above. Click a player for the full breakdown.</p>
     </div>
   )
@@ -305,7 +377,13 @@ function PlayerPage(props: {
             <Card label="Unranked" value={unranked.games ? pct(unranked.wins / unranked.games) : '–'} sub={`${unranked.games} games · KDA ${unranked.kda.toFixed(1)}`} />
           </div>
 
+          <h3>Form</h3>
+          <FormStrip rows={rows} assets={assets} />
           <RankTrend rows={both} assets={assets} />
+          <h3>Week by week</h3>
+          <Weeks rows={hist.data ? normalGames(hist.data) : []} />
+          <h3>Personal records</h3>
+          <Records rows={rows} assets={assets} />
           <h3>Compared with every rank</h3>
           <RankLadder assets={assets} filters={filters} accountId={id} />
 

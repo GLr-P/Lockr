@@ -65,6 +65,9 @@ export function matchHistory(accountId: number): Promise<MatchRow[]> {
   return get<MatchRow[]>(`/v1/players/${accountId}/match-history`)
 }
 
+/** Every normal-mode ranked/unranked game, any time (for week-by-week views that reach past the time window). */
+export const normalGames = (rows: MatchRow[]) => rows.filter((m) => m.game_mode === 1 && (m.match_mode === 1 || m.match_mode === 4))
+
 /** Normal-mode ranked/unranked games in the time window and mode of the filters (rank filter doesn't apply here). */
 export function inScope(rows: MatchRow[], f: Filters, assets: Assets): MatchRow[] {
   const min = Number(filterParams(f, assets).min_unix_timestamp)

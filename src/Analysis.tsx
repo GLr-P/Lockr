@@ -1,13 +1,16 @@
 // Analysis: how a player compares to others at their rank, hero by hero: stats per game, strengths and weaknesses,
-// items worth buying more or less, and the weekly trend.
+// items worth buying more or less, all heroes together, habits (time of day, weekday, game length, session, after a
+// loss), heroes worth trying at their rank and the weekly trend.
 import { useMemo, useState } from 'react'
 import { Seg, useLoad } from './BuildExplorer'
 import { get } from './api'
 import { filterParams, type Assets, type Filters } from './data'
-import { inScope, matchHistory, meId, playerRank, savedPlayers, summarize, won, type MatchRow } from './me'
+import { afterResult, byDay, byHour, byLength, bySessionGame } from './habits'
+import { Bars, Weeks } from './HabitsView'
+import { matchHistory, meId, normalGames, playerRank, savedPlayers, won, type MatchRow } from './me'
 import { playerItems } from './players'
 import { baseStats, itemStats, type Scope } from './queries'
-import { compact, pct, signedPct, toItemRows } from './stats'
+import { compact, pct, signedPct, toItemRows, wilson } from './stats'
 import { RankBadge } from './TopPlayers'
 
 export interface PlayerHero {
@@ -70,7 +73,7 @@ function peerFilters(filters: Filters, tier: number, versus: Versus): Filters {
   return { ...filters, minTier: t, maxTier: t }
 }
 
-export function Analysis({ assets, filters, player, setPlayer }: { assets: Assets; filters: Filters; player: number; setPlayer: (id: number) => void }) {
+export function Analysis({ assets, filters, player, setPlayer, openHero }: { assets: Assets; filters: Filters; player: number; setPlayer: (id: number) => void; openHero: (id: number) => void }) {
   const players = savedPlayers()
   const id = player || meId() || players[0]?.accountId || 0
   const [versus, setVersus] = useState<Versus>('rank')
@@ -192,8 +195,13 @@ export function Analysis({ assets, filters, player, setPlayer }: { assets: Asset
           {mineHero && peerHero && <HeroBreakdown assets={assets} heroId={heroId} me={mineHero} peer={peerHero} versusLabel={versusLabel} />}
           {mineHero && <ItemAdvice assets={assets} accountId={id} heroId={heroId} anyRank={anyRank} peerF={peerF} games={mineHero.matches_played} />}
 
+          {peers.data && <Overall heroes={heroes} peerBy={peerBy} versusLabel={versusLabel} />}
+          {peers.data && <TryHeroes assets={assets} heroes={heroes} peers={peers.data} versusLabel={versusLabel} openHero={openHero} />}
+
+          <Habits rows={normalGames(mine.data!.hist)} />
+
           <h3>Week by week</h3>
-          <Weekly rows={inScope(mine.data!.hist, { ...filters, window: '30d' }, assets)} />
+          <Weeks rows={normalGames(mine.data!.hist)} />
         </>
       )}
     </section>
@@ -384,25 +392,150 @@ function ItemAdvice(props: { assets: Assets; accountId: number; heroId: number; 
   )
 }
 
-function Weekly({ rows }: { rows: MatchRow[] }) {
-  const WEEK = 7 * 86400
-  const now = Date.now() / 1000
-  const weeks = [0, 1, 2, 3].map((w) => {
-    const games = rows.filter((m) => m.start_time > now - (w + 1) * WEEK && m.start_time <= now - w * WEEK)
-    return { w, s: summarize(games), wins: games.filter(won).length }
-  })
-  if (!weeks.some((x) => x.s.games)) return <p className="muted small">No games in the last 4 weeks.</p>
+/** Every hero together: each stat as you vs the same hero's average, weighted by how often you play the hero. */
+function Overall({ heroes, peerBy, versusLabel }: { heroes: PlayerHero[]; peerBy: Map<number, PeerHero>; versusLabel: string }) {
+  const both = heroes.filter((h) => peerBy.has(h.hero_id))
+  const n = both.reduce((a, h) => a + h.matches_played, 0)
+  if (both.length < 2 || !n) return null
+  const rows = STATS.map((st) => {
+    let rel = 0
+    for (const h of both) {
+      const b = st.peer(peerBy.get(h.hero_id)!)
+      if (b) rel += (st.me(h) / b - 1) * h.matches_played
+    }
+    rel /= n
+    return { ...st, rel, good: st.low ? -rel : rel }
+  }).filter((r) => Number.isFinite(r.rel))
+  const sorted = rows.filter((r) => r.key !== 'wr').sort((a, b) => b.good - a.good)
+  const best = sorted.filter((r) => r.good >= 0.05).slice(0, 3)
+  const worst = [...sorted].reverse().filter((r) => r.good <= -0.05).slice(0, 3)
+  const wr = rows.find((r) => r.key === 'wr')
+  const line = (r: (typeof rows)[number]) => `${r.label}: ${Math.abs(Math.round(r.rel * 100))}% ${r.rel > 0 ? 'more' : 'less'} than average`
   return (
-    <div className="weeks">
-      {weeks.map(({ w, s }) => (
-        <div key={w} className="card">
-          <div className="muted small">{w === 0 ? 'This week' : w === 1 ? 'Last week' : `${w} weeks ago`}</div>
-          <div className="big">{s.games ? pct(s.wins / s.games, 0) : '–'}</div>
-          <div className="muted small">
-            {s.games} games{s.games ? ` · KDA ${s.kda.toFixed(1)}` : ''}
-          </div>
+    <>
+      <h3>All your heroes together</h3>
+      <p className="small">
+        Over {n} games on {both.length} heroes, each compared with {versusLabel} on the same hero
+        {wr ? (
+          <>
+            : you win <b className={wr.rel > 0.03 ? 'good' : wr.rel < -0.03 ? 'bad' : ''}>{Math.abs(Math.round(wr.rel * 100))}% {wr.rel >= 0 ? 'more' : 'less'}</b> often than they do.
+          </>
+        ) : (
+          '.'
+        )}
+      </p>
+      <div className="split">
+        <div>
+          <h4 className="good">What you do well on every hero</h4>
+          {best.length ? (
+            <ul className="plain">
+              {best.map((r) => (
+                <li key={r.key}>{line(r)}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted small">Nothing clearly above average.</p>
+          )}
         </div>
-      ))}
-    </div>
+        <div>
+          <h4 className="bad">What to work on everywhere</h4>
+          {worst.length ? (
+            <ul className="plain">
+              {worst.map((r) => (
+                <li key={r.key}>
+                  {line(r)}
+                  {r.low && <span className="muted small"> (lower is better)</span>}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted small">Nothing clearly below average.</p>
+          )}
+        </div>
+      </div>
+      <div className="bargrid">
+        <div className="bars">
+          {rows.map((r) => (
+            <div key={r.key} className="barrow">
+              <span className="barlabel">
+                {r.label}
+                {r.low && <span className="muted small"> (lower better)</span>}
+              </span>
+              <span className="bartrack">
+                <span className={`barfill ${r.good >= 0.05 ? 'good' : r.good <= -0.05 ? 'bad' : ''}`} style={{ left: r.good >= 0 ? '50%' : `${50 - Math.min(50, Math.abs(r.good) * 100)}%`, width: `${Math.min(50, Math.abs(r.good) * 100)}%` }} />
+                <span className="barmid" style={{ left: '50%' }} />
+              </span>
+              <b className={r.good >= 0.05 ? 'good' : r.good <= -0.05 ? 'bad' : ''}>
+                {r.rel >= 0 ? '+' : ''}
+                {Math.round(r.rel * 100)}%
+              </b>
+              <small />
+            </div>
+          ))}
+        </div>
+      </div>
+    </>
+  )
+}
+
+/** Heroes that win the most at the compared rank that the player hasn't really played yet. */
+function TryHeroes({ assets, heroes, peers, versusLabel, openHero }: { assets: Assets; heroes: PlayerHero[]; peers: PeerHero[]; versusLabel: string; openHero: (id: number) => void }) {
+  const played = new Set(heroes.map((h) => h.hero_id))
+  const list = peers
+    .filter((p) => assets.heroById.has(p.hero_id) && !played.has(p.hero_id) && p.matches >= 300)
+    .map((p) => ({ p, lo: wilson(p.wins, p.matches)[0] }))
+    .sort((a, b) => b.lo - a.lo)
+    .slice(0, 6)
+  if (!list.length) return null
+  return (
+    <>
+      <h3>Heroes worth trying</h3>
+      <div className="trylist">
+        {list.map(({ p }) => {
+          const h = assets.heroById.get(p.hero_id)!
+          return (
+            <button key={p.hero_id} onClick={() => openHero(p.hero_id)} title="Open its build helper">
+              <img src={h.icon} alt="" />
+              <span>
+                <b>{h.name}</b>
+                <br />
+                <span className="good">{pct(p.wins / p.matches)}</span> <small className="muted">win in {compact(p.matches)} games</small>
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <p className="muted small">The heroes that win most for {versusLabel} that you've played fewer than 3 games on in this time window. Click one for its build.</p>
+    </>
+  )
+}
+
+/** When and how the player wins: time of day, weekday, game length, games into a session and right after a loss. */
+function Habits({ rows }: { rows: MatchRow[] }) {
+  if (rows.length < 20) return null
+  const wins = rows.filter(won).length
+  const base = wins / rows.length
+  const after = afterResult(rows)
+  const tilt = after[2].games >= 10 && wilson(after[2].wins, after[2].games)[1] < base
+  return (
+    <>
+      <h3>Habits</h3>
+      <p className="small">
+        From all {rows.length} uploaded games (any time), overall win rate <b>{pct(base)}</b>. The line on each bar is that overall rate; green or red only when clearly above or below it.
+        {tilt && (
+          <>
+            {' '}
+            <b className="bad">After two losses in a row you win only {pct(after[2].wins / after[2].games, 0)}: taking a break there would likely help.</b>
+          </>
+        )}
+      </p>
+      <div className="bargrid">
+        <Bars title="Time of day" buckets={byHour(rows)} base={base} note="Your computer's local time." />
+        <Bars title="Day of the week" buckets={byDay(rows)} base={base} />
+        <Bars title="Game length" buckets={byLength(rows)} base={base} />
+        <Bars title="Games into a session" buckets={bySessionGame(rows)} base={base} note="A break of an hour or more starts a new session." />
+        <Bars title="Right after" buckets={after} base={base} note="The next game in the same session." />
+      </div>
+    </>
   )
 }

@@ -134,7 +134,7 @@ export default function App() {
         ) : route.tab === 'heroes' ? (
           <Heroes assets={assets} filters={filters} prosOnly={source === 'pros'} openHero={(id) => setRoute({ ...route, tab: 'helper', heroId: id })} />
         ) : route.tab === 'analysis' ? (
-          <Analysis assets={assets} filters={filters} player={route.analysed} setPlayer={(analysed) => setRoute({ ...route, analysed })} />
+          <Analysis assets={assets} filters={filters} player={route.analysed} setPlayer={(analysed) => setRoute({ ...route, analysed })} openHero={(id) => setRoute({ ...route, tab: 'helper', heroId: id })} />
         ) : route.tab === 'me' ? (
           <MeFriends assets={assets} filters={filters} player={route.friend} setPlayer={(friend) => setRoute({ ...route, friend })} />
         ) : !hero ? (
