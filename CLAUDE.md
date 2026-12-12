@@ -37,4 +37,5 @@ Deadlock build research web app. Hub docs: `../ABOUTME.md`, `../Information/PLAN
 
 - Keep API calls cheap: narrow filters, never loop many uncached analytics queries.
 - Always show sample sizes; fade low-sample rows.
+- Any comparison with other players uses the shared rank picker (`DataPicker`, Oracle+ default). Never give a page its own rank default (owner corrected this twice: v0.9.8, v0.14.1).
 - Generic wording; friends' Steam IDs only in the user's own browser storage.
