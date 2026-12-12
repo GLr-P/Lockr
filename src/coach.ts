@@ -25,6 +25,9 @@ export interface Snap {
   jungle: number
   fromKills: number
   fromObj: number
+  fromAssists: number
+  boxes: number // crates and other breakables
+  other: number // urn, denies, team bonus, item and ability souls
   // only known for the player's own games
   possible?: number
   taken?: number
@@ -95,6 +98,9 @@ interface RawSnap {
   gold_player_orbs: number
   gold_boss: number
   gold_boss_orb: number
+  // the bulk endpoint names every soul source; the single-match one lists them in gold_sources by number
+  gold_sources?: { source: number; gold: number; gold_orbs: number | null }[]
+  [k: string]: unknown
   shots_hit: number
   shots_missed: number
   hero_bullets_hit: number
@@ -128,6 +134,14 @@ interface RawMatch {
   players: RawPlayer[]
 }
 
+// soul source numbers in gold_sources, in the order of the API's named fields
+const SRC = { players: 1, lane_creeps: 2, neutrals: 3, bosses: 4, treasure: 5, assists: 6, denies: 7, team_bonus: 8, ability_assassinate: 9, item_trophy_collector: 10, item_cultist_sacrifice: 11, breakable: 12, item_goose_egg: 13 }
+const OTHER = ['treasure', 'denies', 'team_bonus', 'ability_assassinate', 'item_trophy_collector', 'item_cultist_sacrifice', 'item_goose_egg'] as const
+function srcGold(s: RawSnap, name: keyof typeof SRC): number {
+  if (s.gold_sources) return s.gold_sources.filter((g) => g.source === SRC[name]).reduce((a, g) => a + g.gold + (g.gold_orbs ?? 0), 0)
+  return ((s[`gold_source_${name}_gold`] as number) ?? 0) + ((s[`gold_source_${name}_gold_orbs`] as number) ?? 0)
+}
+
 const snapOf = (s: RawSnap): Snap => ({
   t: s.time_stamp_s,
   souls: s.net_worth,
@@ -144,6 +158,9 @@ const snapOf = (s: RawSnap): Snap => ({
   jungle: s.gold_neutral_creep + s.gold_neutral_creep_orbs,
   fromKills: s.gold_player + s.gold_player_orbs,
   fromObj: s.gold_boss + s.gold_boss_orb,
+  fromAssists: srcGold(s, 'assists'),
+  boxes: srcGold(s, 'breakable'),
+  other: OTHER.reduce((a, k) => a + srcGold(s, k), 0),
   possible: s.possible_creeps,
   taken: s.player_damage_taken,
   hit: s.shots_hit,
@@ -231,6 +248,9 @@ export function benchmark(heroId: number, f: Filters, assets: Assets): Promise<M
               jungle: c.gold_neutral_creep_avg + c.gold_neutral_creep_orbs_avg,
               fromKills: c.gold_player_avg + c.gold_player_orbs_avg,
               fromObj: c.gold_boss_avg + c.gold_boss_orb_avg,
+              fromAssists: c.gold_assists_avg ?? 0,
+              boxes: c.gold_breakable_avg ?? 0,
+              other: ['treasure', 'denied', 'team_bonus', 'ability_assassinate', 'item_trophy_collector', 'item_cultist_sacrifice', 'item_goose_egg'].reduce((a, k) => a + (c[`gold_${k}_avg`] ?? 0), 0),
             },
           ]),
       ),
@@ -261,9 +281,9 @@ export const ratio = (c: Cell | undefined) => (c && c.peer > 0 ? c.you / c.peer 
 export const goodness = (c: Cell | undefined, low?: boolean) => (low ? -ratio(c) : ratio(c))
 
 /** Per-minute rate of each stat in each time span (0-3, 3-6 ... min), the player's games vs the benchmark on the same hero. */
-export function spanRates(games: CGame[], bench: Bench): Record<string, Cell[]> {
+export function spanRates(games: CGame[], bench: Bench, keys: (keyof Snap)[] = METRICS.map((m) => m.key)): Record<string, Cell[]> {
   const out: Record<string, Cell[]> = {}
-  for (const m of METRICS) out[m.key] = STAMPS.map(() => ({ you: 0, peer: 0, games: 0 }))
+  for (const k of keys) out[k] = STAMPS.map(() => ({ you: 0, peer: 0, games: 0 }))
   const dt = STAMPS.map(() => 0)
   for (const g of games) {
     const b = bench(g.hero)
@@ -275,16 +295,16 @@ export function spanRates(games: CGame[], bench: Bench): Record<string, Cell[]> 
       const pp = i ? b.get(STAMPS[i - 1]) : zero
       if (!s || !prev || !p || !pp) return
       dt[i] += (t - (i ? STAMPS[i - 1] : 0)) / 60
-      for (const m of METRICS) {
-        const c = out[m.key][i]
-        c.you += (s[m.key] as number) - (prev[m.key] as number)
-        c.peer += (p[m.key] as number) - (pp[m.key] as number)
+      for (const k of keys) {
+        const c = out[k][i]
+        c.you += (s[k] as number) - (prev[k] as number)
+        c.peer += (p[k] as number) - (pp[k] as number)
         c.games++
       }
     })
   }
-  for (const m of METRICS)
-    out[m.key].forEach((c, i) => {
+  for (const k of keys)
+    out[k].forEach((c, i) => {
       if (dt[i]) {
         c.you /= dt[i]
         c.peer /= dt[i]
@@ -292,7 +312,7 @@ export function spanRates(games: CGame[], bench: Bench): Record<string, Cell[]> 
     })
   return out
 }
-const zero: Snap = { t: 0, souls: 0, kills: 0, deaths: 0, assists: 0, lh: 0, denies: 0, dmg: 0, heal: 0, obj: 0, lost: 0, lane: 0, jungle: 0, fromKills: 0, fromObj: 0 }
+const zero: Snap = { t: 0, souls: 0, kills: 0, deaths: 0, assists: 0, lh: 0, denies: 0, dmg: 0, heal: 0, obj: 0, lost: 0, lane: 0, jungle: 0, fromKills: 0, fromObj: 0, fromAssists: 0, boxes: 0, other: 0 }
 
 /** Running totals at each fixed time (souls by 12 min etc.), per game, the player's games vs the benchmark. */
 export function totalsAt(games: CGame[], bench: Bench, keys: (keyof Snap)[] = METRICS.map((m) => m.key)): Record<string, Cell[]> {
@@ -627,4 +647,57 @@ export function matchFindings(f: FullMatch, bench: Bench, versus: string): Findi
   const dead = g.deaths.reduce((a, d) => a + d.dur, 0)
   if (dead / g.dur > 0.15) out.push({ tone: 'bad', text: `Dead for ${Math.round((dead / g.dur) * 100)}% of the game.` })
   return [...out, ...timingFindings(spanRates([g], bench), totalsAt([g], bench), versus, 1, ['souls', 'lh', 'dmg'], 0.25)]
+}
+
+// ---------- where the souls come from, by part of the game ----------
+
+export const SOURCES: { key: keyof Snap; label: string; tip: string }[] = [
+  { key: 'lane', label: 'Minions', tip: 'Last-hit lane creeps and secure their orbs, and push waves before rotating' },
+  { key: 'jungle', label: 'Camps', tip: 'Clear camps on your way between lanes and fights, and take the big camps when your lane is pushed' },
+  { key: 'boxes', label: 'Boxes', tip: 'Break crates and statues you pass, especially early' },
+  { key: 'fromKills', label: 'Kills', tip: 'Look for picks on enemies who are low or alone' },
+  { key: 'fromAssists', label: 'Assists', tip: 'Join fights near you so you share the kill souls' },
+  { key: 'fromObj', label: 'Objectives', tip: 'Take guardians, walkers and the mid boss when the enemy is dead or away' },
+  { key: 'other', label: 'Other', tip: '' },
+]
+export const SOURCE_KEYS = SOURCES.map((s) => s.key)
+export const spanLen = (i: number) => (STAMPS[i] - (i ? STAMPS[i - 1] : 0)) / 60
+
+/** The biggest gaps by source and time span, in souls over that span, plus where your main source differs. */
+export function sourceFindings(rates: Record<string, Cell[]>, versus: string, minGames: number): Finding[] {
+  const spans = STAMPS.map((_, i) => i).filter((i) => rates.lane[i].games >= minGames)
+  const gaps = spans.flatMap((i) =>
+    SOURCES.filter((s) => s.key !== 'other').map((s) => {
+      const c = rates[s.key][i]
+      return { s, i, c, gap: (c.you - c.peer) * spanLen(i) }
+    }),
+  )
+  const out: Finding[] = []
+  const behind = gaps.filter((g) => g.gap <= -150 && g.c.peer > 0 && g.c.you / g.c.peer < 0.85).sort((a, b) => a.gap - b.gap)
+  const ahead = gaps.filter((g) => g.gap >= 150 && g.c.you / Math.max(1, g.c.peer) > 1.15).sort((a, b) => b.gap - a.gap)
+  // one line per source: its worst span
+  const seen = new Set<string>()
+  for (const g of behind) {
+    if (seen.has(g.s.key) || out.length >= 4) continue
+    seen.add(g.s.key)
+    out.push({
+      tone: 'bad',
+      text: `${g.s.label} at ${span(g.i)} min: ${Math.round(-g.gap)} fewer souls than ${versus} (you ${Math.round(g.c.you)} a minute, they ${Math.round(g.c.peer)}).`,
+      tip: g.s.tip || undefined,
+    })
+  }
+  seen.clear()
+  for (const g of ahead) {
+    if (seen.has(g.s.key) || seen.size >= 3) continue
+    seen.add(g.s.key)
+    out.push({ tone: 'good', text: `${g.s.label} at ${span(g.i)} min: ${Math.round(g.gap)} more souls than ${versus} (you ${Math.round(g.c.you)} a minute, they ${Math.round(g.c.peer)}).` })
+  }
+  // main source per span, where yours differs from theirs
+  for (const i of spans) {
+    const top = (side: 'you' | 'peer') => SOURCES.reduce((a, s) => (rates[s.key][i][side] > rates[a.key][i][side] ? s : a))
+    const y = top('you')
+    const p = top('peer')
+    if (y.key !== p.key) out.push({ tone: 'info', text: `At ${span(i)} min most of your souls come from ${y.label.toLowerCase()}; for ${versus} it's ${p.label.toLowerCase()}.` })
+  }
+  return out
 }

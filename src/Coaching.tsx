@@ -5,6 +5,10 @@ import { Seg, useLoad } from './BuildExplorer'
 import {
   aim,
   benchmark,
+  SOURCE_KEYS,
+  SOURCES,
+  sourceFindings,
+  spanLen,
   buyTimes,
   COUNTS,
   creepShare,
@@ -184,6 +188,7 @@ function Overall({ assets, games, bench, versusLabel, peerF, openHero, openMatch
       <h3>When in the game you fall behind or pull ahead</h3>
       <SpanTable rates={rates} minGames={3} versusLabel={versusLabel} />
       <TotalChart totals={totals} versusLabel={versusLabel} />
+      <SourceTable games={compared} bench={bench} minGames={Math.max(3, Math.ceil(compared.length * 0.15))} versusLabel={versusLabel} />
       <h3>Heroes</h3>
       <HeroTable assets={assets} games={games} bench={bench} versusLabel={versusLabel} onPick={openHero} />
       <h3>Item timings</h3>
@@ -211,7 +216,7 @@ function HeroView({ assets, heroId, games, bench, versusLabel, peerF, openMatch 
       <h3>When in the game you fall behind or pull ahead</h3>
       <SpanTable rates={rates} minGames={minGames} versusLabel={versusLabel} />
       <TotalChart totals={totals} versusLabel={versusLabel} />
-      <Sources totals={totals} versusLabel={versusLabel} />
+      <SourceTable games={games} bench={bench} minGames={Math.max(minGames, Math.ceil(games.length * 0.15))} versusLabel={versusLabel} />
       <h3>Item timings on {name}</h3>
       {peer.data ? <Timings assets={assets} rows={itemTimings(games, peer.data, 0.25)} versusLabel={versusLabel} /> : <p className="muted small">Loading…</p>}
       <h3>Games on {name}</h3>
@@ -274,6 +279,7 @@ function MatchView({ assets, accountId, matchId, bench, versusLabel, peerF }: { 
         <>
           <h3>Minute by minute vs {versusLabel}</h3>
           <SpanTable rates={rates} minGames={1} versusLabel={versusLabel} single />
+          <SourceTable games={[g]} bench={bench} minGames={1} versusLabel={versusLabel} />
         </>
       )}
 
@@ -653,46 +659,57 @@ function TotalChart({ totals, versusLabel }: { totals: Record<string, Cell[]>; v
   )
 }
 
-function Sources({ totals, versusLabel }: { totals: Record<string, Cell[]>; versusLabel: string }) {
-  const i = STAMPS.indexOf(720)
-  if (!totals.lane?.[i]?.games) return null
-  const rows: { k: string; label: string; loss?: boolean }[] = [
-    { k: 'lane', label: 'Lane creeps' },
-    { k: 'jungle', label: 'Jungle camps' },
-    { k: 'fromKills', label: 'Kills' },
-    { k: 'fromObj', label: 'Objectives' },
-    { k: 'lost', label: 'Lost when dying', loss: true },
-  ]
-  const max = Math.max(1, ...rows.map((r) => Math.max(totals[r.k][i].you, totals[r.k][i].peer)))
+/** Souls per minute from each source in each part of the game, you vs the benchmark; the biggest source per span in bold. */
+function SourceTable({ games, bench, minGames, versusLabel }: { games: CGame[]; bench: Bench; minGames: number; versusLabel: string }) {
+  const rates = spanRates(games, bench, SOURCE_KEYS)
+  const cols = STAMPS.map((_, i) => i).filter((i) => rates.lane[i].games >= minGames)
+  if (!cols.length) return null
+  const top = (i: number, side: 'you' | 'peer') => SOURCES.reduce((a, s) => (rates[s.key][i][side] > rates[a.key][i][side] ? s : a)).key
+  const found = sourceFindings(rates, versusLabel, minGames)
+  const info = found.filter((f) => f.tone === 'info').slice(0, 3)
   return (
     <>
-      <h4>Where your souls come from by 12 min</h4>
-      <div className="bars srcbars">
-        {rows.map((r) => {
-          const c = totals[r.k][i]
-          const g = r.loss ? -ratio(c) : ratio(c)
-          return (
-            <div key={r.k} className="srcrow">
-              <span className="barlabel">{r.label}</span>
-              <span className="srcpair">
-                <span className="bartrack">
-                  <span className="barfill" style={{ width: `${(c.you / max) * 100}%`, background: YOU }} />
-                </span>
-                <span className="bartrack">
-                  <span className="barfill" style={{ width: `${(c.peer / max) * 100}%`, background: AVG }} />
-                </span>
-              </span>
-              <span className="srcnums">
-                <b className={c.peer > 100 && g >= 0.15 ? 'good' : c.peer > 100 && g <= -0.15 ? 'bad' : ''}>{compact(c.you)}</b>
-                <small className="muted">{compact(c.peer)}</small>
-              </span>
-            </div>
-          )
-        })}
+      <h3>Where your souls come from, by part of the game</h3>
+      <div className="tablewrap">
+        <table className="items heat">
+          <thead>
+            <tr>
+              <th>Souls per minute</th>
+              {cols.map((i) => (
+                <th key={i}>{span(i)} min</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {SOURCES.map((s) => (
+              <tr key={s.key}>
+                <td>{s.label}</td>
+                {cols.map((i) => {
+                  const c = rates[s.key][i]
+                  const r = c.peer > 0 ? c.you / c.peer - 1 : 0
+                  const big = Math.abs(c.you - c.peer) * spanLen(i) >= 100
+                  const tone = big && c.peer >= 15 && r >= 0.15 ? 'good' : big && c.peer >= 15 && r <= -0.15 ? 'bad' : ''
+                  return (
+                    <td key={i} className={tone} title={`${s.label} at ${span(i)} min: you ${Math.round(c.you)} souls a minute, ${versusLabel} ${Math.round(c.peer)}`}>
+                      {top(i, 'you') === s.key ? <b>{Math.round(c.you)}</b> : Math.round(c.you)} <small className="muted">{top(i, 'peer') === s.key ? <b>{Math.round(c.peer)}</b> : Math.round(c.peer)}</small>
+                    </td>
+                  )
+                })}
+              </tr>
+            ))}
+            <tr className="muted small">
+              <td>Games</td>
+              {cols.map((i) => (
+                <td key={i}>{rates.lane[i].games}</td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
       </div>
       <p className="muted small">
-        <span className="swatch" style={{ background: YOU }} /> you <span className="swatch" style={{ background: AVG }} /> {versusLabel}, from {totals.lane[i].games} games.
+        Each cell: your souls a minute from that source, then {versusLabel} in grey. Bold is the biggest source in that part of the game. Minions include the orbs you secure; boxes are crates and statues; other is the urn, denies and team bonus.
       </p>
+      <FindingList list={[...found.filter((f) => f.tone !== 'info'), ...info]} />
     </>
   )
 }
