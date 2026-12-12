@@ -6,6 +6,10 @@ import {
   aim,
   benchmark,
   SOURCE_KEYS,
+  gameScore,
+  getMark,
+  saveMark,
+  type Mark,
   AREAS,
   areaScore,
   grade,
@@ -70,6 +74,14 @@ export function Coaching({ assets, filters, player, setPlayer }: { assets: Asset
   const [view, setView] = useState<View>('overall')
   const [heroPick, setHeroPick] = useState(0)
   const [matchPick, setMatchPick] = useState(0)
+  // the start point: games from it on are compared with the games before it (saved per player in this browser)
+  const [marks, setMarks] = useState<Record<number, Mark | null>>({})
+  const mark = id in marks ? marks[id] : getMark(id)
+  const setMark = (g: CGame | null) => {
+    const m = g ? { matchId: g.id, start: g.start, hero: g.hero } : null
+    saveMark(id, m)
+    setMarks({ ...marks, [id]: m })
+  }
 
   const rank = useLoad(() => (id ? playerRank(id).catch(() => null) : Promise.resolve(null)), [id])
   // compared with the shared rank picker (Oracle+ by default), last 30 days of their games
@@ -158,10 +170,10 @@ export function Coaching({ assets, filters, player, setPlayer }: { assets: Asset
           <HeroView key={heroId} assets={assets} heroId={heroId} games={list.filter((g) => g.hero === heroId)} bench={bench} versusLabel={versusLabel} peerF={peerF} openMatch={(m) => (setMatchPick(m), setView('match'))} />
         </>
       )}
-      {list.length > 0 && ready && view === 'week' && <ReportCard assets={assets} games={list} bench={bench} versusLabel={versusLabel} openMatch={(m) => (setMatchPick(m), setView('match'))} />}
+      {list.length > 0 && ready && view === 'week' && <ReportCard assets={assets} games={list} bench={bench} versusLabel={versusLabel} openMatch={(m) => (setMatchPick(m), setView('match'))} mark={mark} setMark={setMark} more={limit < 100 ? () => setLimit(100) : undefined} />}
       {list.length > 0 && ready && view === 'match' && (
         <>
-          <MatchView key={matchId} assets={assets} accountId={id} matchId={matchId} bench={bench} versusLabel={versusLabel} peerF={peerF} others={list.filter((g) => g.hero === matchHero && g.id !== matchId)} />
+          <MatchView key={matchId} assets={assets} accountId={id} matchId={matchId} bench={bench} versusLabel={versusLabel} peerF={peerF} others={list.filter((g) => g.hero === matchHero && g.id !== matchId)} mark={mark} onMark={(g) => (setMark(g), setView('week'))} />
           <h3>Pick a match</h3>
           <GameList assets={assets} games={list} bench={bench} versusLabel={versusLabel} current={matchId} onPick={setMatchPick} />
         </>
@@ -260,7 +272,7 @@ function HeroView({ assets, heroId, games, bench, versusLabel, peerF, openMatch 
   )
 }
 
-function MatchView({ assets, accountId, matchId, bench, versusLabel, peerF, others }: { assets: Assets; accountId: number; matchId: number; bench: Bench; versusLabel: string; peerF: Filters; others: CGame[] }) {
+function MatchView({ assets, accountId, matchId, bench, versusLabel, peerF, others, mark, onMark }: { assets: Assets; accountId: number; matchId: number; bench: Bench; versusLabel: string; peerF: Filters; others: CGame[]; mark: Mark | null; onMark: (g: CGame) => void }) {
   const m = useLoad(() => fullMatch(matchId, accountId, assets), [matchId, accountId])
   const heroId = m.data?.game.hero ?? 0
   const peer = useLoad(() => (heroId ? buyTimes(heroId, peerF, assets) : Promise.resolve(new Map())), [heroId, peerF])
@@ -312,6 +324,13 @@ function MatchView({ assets, accountId, matchId, bench, versusLabel, peerF, othe
             {last?.kills}/{last?.deaths}/{last?.assists} · {compact(last?.souls ?? 0)} souls ({soulPlace} of {f.players.length} in the game) · {last?.lh} last hits · match {g.id}
           </div>
         </div>
+        {mark?.matchId === g.id ? (
+          <span className="markbadge">Your start point</span>
+        ) : (
+          <button className="btn markbtn" onClick={() => onMark(g)} title="Compare every game from this one on with the games before it">
+            Compare from this game on
+          </button>
+        )}
       </div>
       {!b && <p className="muted small">Not enough {versusLabel} on {hero?.name} to compare this match.</p>}
       <Highlights findings={findings} versusLabel={versusLabel} games={1} />
@@ -672,19 +691,76 @@ function LikeThisGame({ g, others, hero }: { g: CGame; others: CGame[]; hero: st
 }
 
 /** Grades per area for this week vs last week (or your last 10 games vs the 10 before), plus this week's biggest mistakes. */
-function ReportCard({ assets, games, bench, versusLabel, openMatch }: { assets: Assets; games: CGame[]; bench: Bench; versusLabel: string; openMatch: (m: number) => void }) {
+function ReportCard({ assets, games, bench, versusLabel, openMatch, mark, setMark, more }: { assets: Assets; games: CGame[]; bench: Bench; versusLabel: string; openMatch: (m: number) => void; mark: Mark | null; setMark: (g: CGame | null) => void; more?: () => void }) {
+  const [mode, setMode] = useState<'mark' | 'week'>('mark')
+  const byStart = mode === 'mark' && !!mark
   const now = Date.now() / 1000
   const WEEK = 7 * 86400
   let cur = games.filter((g) => g.start >= now - WEEK && bench(g.hero))
   let prev = games.filter((g) => g.start < now - WEEK && g.start >= now - 2 * WEEK && bench(g.hero))
   let names = ['This week', 'Last week']
-  if (cur.length < 4) {
+  const markGame = mark ? games.find((g) => g.id === mark.matchId) : undefined
+  const markName = mark ? `${new Date(mark.start * 1000).toLocaleDateString()} (${assets.heroById.get(mark.hero)?.name ?? ''})` : ''
+  const startBar = (
+    <div className="markbar">
+      {mark ? (
+        <>
+          <span>
+            Start point: <b>{markName}</b>
+            {markGame && (
+              <>
+                {' '}
+                <button className="link" onClick={() => openMatch(mark.matchId)}>
+                  open game
+                </button>
+              </>
+            )}
+          </span>
+          <Seg
+            value={byStart ? 'mark' : 'week'}
+            onChange={setMode}
+            options={[
+              ['mark', 'Since my start point'],
+              ['week', 'This week vs last week'],
+            ]}
+          />
+          <button className="link" onClick={() => setMark(null)}>
+            Remove start point
+          </button>
+        </>
+      ) : (
+        <span className="muted">
+          Want to see if you're getting better from a certain game on? Press <b>Start here</b> next to a game below, or <b>Compare from this game on</b> when looking at a match.
+        </span>
+      )}
+    </div>
+  )
+  if (byStart) {
+    cur = games.filter((g) => g.start >= mark!.start && bench(g.hero))
+    prev = games.filter((g) => g.start < mark!.start && bench(g.hero))
+    names = [`Since ${markName}`, 'Before']
+  } else if (cur.length < 4) {
     const ok = games.filter((g) => bench(g.hero))
     cur = ok.slice(0, 10)
     prev = ok.slice(10, 20)
     names = [`Last ${cur.length} games`, `The ${prev.length} before`]
   }
-  if (cur.length < 2) return <p className="muted">Not enough recent games for a report card.</p>
+  const trend = <GameTrend games={games} bench={bench} mark={mark} versusLabel={versusLabel} />
+  const picker = (
+    <details className="coachsec allfindings" open={!mark}>
+      <summary>{mark ? 'Move your start point' : 'Pick a start point'}</summary>
+      <GameList assets={assets} games={games} bench={bench} versusLabel={versusLabel} onPick={openMatch} onMark={setMark} mark={mark} />
+    </details>
+  )
+  if (cur.length < 2)
+    return (
+      <>
+        {startBar}
+        <p className="muted">{byStart ? `${cur.length} game since your start point so far: play a few more and come back.` : 'Not enough recent games for a report card.'}</p>
+        {trend}
+        {picker}
+      </>
+    )
   const wr = (xs: CGame[]) => (xs.length ? Math.round((xs.filter((g) => g.win).length / xs.length) * 100) : 0)
   const rows = AREAS.map((a) => ({ a, now: areaScore(cur, bench, a), before: prev.length >= 2 ? areaScore(prev, bench, a) : null }))
   const findings = [
@@ -699,6 +775,17 @@ function ReportCard({ assets, games, bench, versusLabel, openMatch }: { assets: 
   const worse = rows.filter((r) => r.now && r.before && r.now.v - r.before.v <= -0.05)
   return (
     <>
+      {startBar}
+      {byStart && prev.length < 3 && (
+        <p className="muted small">
+          Only {prev.length} older game{prev.length === 1 ? '' : 's'} to compare with.{' '}
+          {more && (
+            <button className="link" onClick={more}>
+              Load your last 100 games
+            </button>
+          )}
+        </p>
+      )}
       <div className="reporthead">
         <div>
           <small className="muted">{names[0]}</small>
@@ -751,11 +838,92 @@ function ReportCard({ assets, games, bench, versusLabel, openMatch }: { assets: 
           ))}
         </ul>
       )}
+      {trend}
       <Highlights findings={findings} versusLabel={versusLabel} games={cur.length} />
       <Section title={`Games: ${names[0].toLowerCase()}`} how="Click a game for the full breakdown of that match.">
         <GameList assets={assets} games={cur} bench={bench} versusLabel={versusLabel} onPick={openMatch} />
       </Section>
+      {picker}
     </>
+  )
+}
+
+/** Every game's overall score vs the benchmark, oldest to newest, a 5-game average line and the start point. */
+function GameTrend({ games, bench, mark, versusLabel }: { games: CGame[]; bench: Bench; mark: Mark | null; versusLabel: string }) {
+  const pts = [...games]
+    .sort((a, b) => a.start - b.start)
+    .map((g) => ({ g, v: gameScore(g, bench) }))
+    .filter((x): x is { g: CGame; v: number } => x.v != null)
+  if (pts.length < 5) return null
+  const W = 640
+  const H = 170
+  const L = 40
+  const R = 10
+  const T = 12
+  const B = 18
+  const lim = Math.min(1, Math.max(0.3, ...pts.map((p) => Math.abs(p.v)))) // clamp outliers at ±100%
+  const x = (i: number) => L + (i / (pts.length - 1)) * (W - L - R)
+  const y = (v: number) => T + (1 - (Math.max(-lim, Math.min(lim, v)) + lim) / (2 * lim)) * (H - T - B)
+  const avg = pts.map((_, i) => {
+    const w = pts.slice(Math.max(0, i - 4), i + 1)
+    return w.reduce((a, p) => a + p.v, 0) / w.length
+  })
+  const mi = mark ? pts.findIndex((p) => p.g.start >= mark.start) : -1
+  const before = mi > 0 ? pts.slice(0, mi) : []
+  const after = mi >= 0 ? pts.slice(mi) : []
+  const mean = (xs: typeof pts) => xs.reduce((a, p) => a + p.v, 0) / Math.max(1, xs.length)
+  const pc = (v: number) => `${v >= 0 ? '+' : '−'}${Math.round(Math.abs(v) * 100)}%`
+  return (
+    <section className="coachsec">
+      <h3>Game by game</h3>
+      <p className="muted small how">
+        Each dot is one game: how far above or below {versusLabel} you were, averaged over lane, farming, fighting, staying alive, damage and objectives. The line is your average over the last 5 games.
+        {before.length >= 3 && after.length >= 1 && (
+          <>
+            {' '}
+            <b className={mean(after) > mean(before) ? 'good' : 'bad'}>
+              Since your start point: {pc(mean(after))} on average, before it {pc(mean(before))}.
+            </b>
+          </>
+        )}
+      </p>
+      <div className="soulchart">
+        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Score of each game over time">
+          {[lim, lim / 2, 0, -lim / 2, -lim].map((v) => (
+            <g key={v}>
+              <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className="grid" strokeDasharray={v ? undefined : '0'} />
+              <text x={L - 6} y={y(v) + 4} textAnchor="end" className="axis">
+                {pc(v)}
+              </text>
+            </g>
+          ))}
+          {mi > 0 && (
+            <g>
+              <rect x={x(mi) - 3} y={T} width={W - R - x(mi) + 3} height={H - T - B} fill="var(--accent)" opacity={0.06} />
+              <line x1={x(mi) - 3} x2={x(mi) - 3} y1={T} y2={H - B} stroke="var(--accent)" strokeDasharray="4 3" />
+              <text x={x(mi) + 2} y={T + 10} className="axis" fill="var(--accent)">
+                start point
+              </text>
+            </g>
+          )}
+          <path d={avg.map((v, i) => `${i ? 'L' : 'M'}${x(i)},${y(v)}`).join(' ')} fill="none" stroke={YOU} strokeWidth={2} />
+          {pts.map((p, i) => (
+            <circle key={p.g.id} cx={x(i)} cy={y(p.v)} r={3.5} fill={p.g.win ? 'var(--good)' : 'var(--bad)'} opacity={0.85}>
+              <title>{`${new Date(p.g.start * 1000).toLocaleDateString()}: ${p.g.win ? 'win' : 'loss'}, ${pc(p.v)} vs ${versusLabel}`}</title>
+            </circle>
+          ))}
+          <text x={L} y={H - 4} className="axis">
+            older
+          </text>
+          <text x={W - R} y={H - 4} textAnchor="end" className="axis">
+            newer
+          </text>
+        </svg>
+        <div className="small muted charttip">
+          <span className="swatch" style={{ background: 'var(--good)' }} /> win <span className="swatch" style={{ background: 'var(--bad)' }} /> loss <span className="swatch" style={{ background: YOU }} /> 5-game average
+        </div>
+      </div>
+    </section>
   )
 }
 
@@ -1164,7 +1332,7 @@ function HeroPicks({ assets, heroes, heroId, onPick }: { assets: Assets; heroes:
   )
 }
 
-function GameList({ assets, games, bench, versusLabel, current, onPick }: { assets: Assets; games: CGame[]; bench: Bench; versusLabel: string; current?: number; onPick: (m: number) => void }) {
+function GameList({ assets, games, bench, versusLabel, current, onPick, onMark, mark }: { assets: Assets; games: CGame[]; bench: Bench; versusLabel: string; current?: number; onPick: (m: number) => void; onMark?: (g: CGame) => void; mark?: Mark | null }) {
   const [all, setAll] = useState(false)
   const shown = all ? games : games.slice(0, 15)
   return (
@@ -1180,6 +1348,7 @@ function GameList({ assets, games, bench, versusLabel, current, onPick }: { asse
               <th>Length</th>
               <th>Souls at 12 min</th>
               <th>Souls at end</th>
+              {onMark && <th></th>}
             </tr>
           </thead>
           <tbody>
@@ -1205,6 +1374,23 @@ function GameList({ assets, games, bench, versusLabel, current, onPick }: { asse
                   <td>{clock(g.dur)}</td>
                   {gapCell(g12)}
                   {gapCell(gEnd)}
+                  {onMark && (
+                    <td>
+                      {mark?.matchId === g.id ? (
+                        <span className="markbadge">Start point</span>
+                      ) : (
+                        <button
+                          className="link"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            onMark(g)
+                          }}
+                        >
+                          Start here
+                        </button>
+                      )}
+                    </td>
+                  )}
                 </tr>
               )
             })}

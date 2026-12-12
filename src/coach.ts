@@ -997,12 +997,45 @@ export const AREAS: { key: string; label: string; sub: string; keys: (keyof Snap
   { key: 'obj', label: 'Objectives', sub: 'objective damage, 9-20 min', keys: ['obj'], from: 540, to: 1200 },
 ]
 /** How far above (+) or below (−) the benchmark you are in an area, over the games, as a fraction. */
-export function areaScore(games: CGame[], bench: Bench, area: (typeof AREAS)[number]): { v: number; games: number } | null {
+export function areaScore(games: CGame[], bench: Bench, area: (typeof AREAS)[number], minGames = 2): { v: number; games: number } | null {
   const r = phaseRates(games, bench, area.keys, area.from, area.to)
-  if (r.games < 2) return null
+  if (r.games < minGames) return null
   const parts = area.keys.filter((k) => r.peer[k] > 0).map((k) => r.you[k] / r.peer[k] - 1)
   if (!parts.length) return null
   const v = parts.reduce((a, x) => a + x, 0) / parts.length
   return { v: area.low ? -v : v, games: r.games }
 }
 export const grade = (v: number) => (v >= 0.15 ? 'A' : v >= 0.05 ? 'B' : v >= -0.05 ? 'C' : v >= -0.15 ? 'D' : 'F')
+
+/** One game's overall score: the average of its area scores vs the benchmark (null if it can't be compared). */
+export function gameScore(g: CGame, bench: Bench): number | null {
+  const vs = AREAS.map((a) => areaScore([g], bench, a, 1)?.v).filter((v): v is number => v != null && isFinite(v))
+  return vs.length >= 3 ? vs.reduce((a, v) => a + v, 0) / vs.length : null
+}
+
+// ---------- start point: "from this game on" ----------
+
+export interface Mark {
+  matchId: number
+  start: number
+  hero: number
+}
+const MARK_KEY = 'lockr:coach-mark'
+export function getMark(accountId: number): Mark | null {
+  try {
+    return (JSON.parse(localStorage.getItem(MARK_KEY) ?? '{}') as Record<string, Mark>)[accountId] ?? null
+  } catch {
+    return null
+  }
+}
+export function saveMark(accountId: number, m: Mark | null) {
+  let all: Record<string, Mark> = {}
+  try {
+    all = JSON.parse(localStorage.getItem(MARK_KEY) ?? '{}')
+  } catch {
+    /* start over */
+  }
+  if (m) all[accountId] = m
+  else delete all[accountId]
+  localStorage.setItem(MARK_KEY, JSON.stringify(all))
+}
