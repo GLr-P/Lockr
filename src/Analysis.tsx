@@ -7,6 +7,8 @@ import { get } from './api'
 import { filterParams, type Assets, type Filters } from './data'
 import { afterResult, byDay, byHour, byLength, bySessionGame } from './habits'
 import { Bars, Learning, Weeks, WinsLosses } from './HabitsView'
+import { RankLadder } from './PlayerCompare'
+import { RankTimeline } from './RankTimeline'
 import { Timeline } from './Timeline'
 import { matchHistory, meId, normalGames, playerRank, savedPlayers, won, type MatchRow } from './me'
 import { playerItems } from './players'
@@ -148,6 +150,15 @@ export function Analysis({ assets, filters, player, setPlayer, openHero }: { ass
       {mine.error && <p className="error">Couldn't load: {mine.error}</p>}
       {!mine.data && !mine.error && <p className="muted">Loading…</p>}
       {mine.data && !heroes.length && <p className="muted">No hero with {MIN_HERO_GAMES}+ games in this time window.</p>}
+
+      {id > 0 && (
+        <>
+          <h3>Compared with every rank</h3>
+          <RankLadder assets={assets} filters={filters} accountId={id} />
+          <h3>Every part of the game vs every rank</h3>
+          <RankTimeline assets={assets} filters={filters} accountId={id} />
+        </>
+      )}
 
       {heroes.length > 0 && (
         <>

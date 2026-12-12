@@ -2972,3 +2972,28 @@ table.heat td:first-child { text-align: left; }
 .coaching tr.faded { opacity: 0.6; }
 .coaching tbody tr { cursor: pointer; }
 .srcrow .who img { width: 18px; height: 18px; }
+
+.highlights { display: grid; grid-template-columns: 3fr 2fr; gap: 12px 20px; background: var(--panel); border: 1px solid var(--line); border-top: 3px solid var(--accent); border-radius: 10px; padding: 12px 16px; margin: 10px 0 14px; }
+.highlights h3 { margin: 0 0 8px; font-size: 16px; }
+.hl-col { min-width: 0; }
+.hl-list { margin: 0; padding-left: 22px; display: grid; gap: 10px; }
+.hl-list li { font-size: 15px; line-height: 1.35; }
+.hl-list li::marker { font-weight: 700; color: var(--accent); }
+.hl-list li.bad b { color: var(--text); }
+.hl-list li.good b { color: var(--good); font-weight: 500; }
+.hl-list li span { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
+.hl-note { grid-column: 1 / -1; }
+@media (max-width: 900px) { .highlights { grid-template-columns: 1fr; } }
+.coachsec { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 4px; }
+.coachsec > h3 { margin-bottom: 2px; }
+.coachsec > .how { margin-top: 0; }
+.allfindings summary { cursor: pointer; color: var(--accent); padding: 8px 0; font-weight: 600; }
+
+.phase-likes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.phase-like { display: grid; gap: 2px; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; color: var(--text); cursor: pointer; }
+.phase-like.on { border-color: var(--accent); }
+.phase-like span { display: flex; align-items: center; gap: 6px; }
+.phase-like img { width: 28px; height: 28px; }
+.phase-like b { font-size: 17px; }
+@media (max-width: 800px) { .phase-likes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.ladder-table tr.lad-group td { text-align: left; color: var(--accent); font-weight: 600; padding-top: 10px; }

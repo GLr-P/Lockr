@@ -6,6 +6,8 @@ import {
   aim,
   benchmark,
   SOURCE_KEYS,
+  highlights,
+  itemFindings,
   SOURCES,
   sourceFindings,
   spanLen,
@@ -178,23 +180,33 @@ function Overall({ assets, games, bench, versusLabel, peerF, openHero, openMatch
         .sort((a, b) => (b.you - b.peer) * Math.sqrt(b.games) - (a.you - a.peer) * Math.sqrt(a.games)),
     [timingHeroes.join(','), peerF],
   )
+  const srcMin = Math.max(3, Math.ceil(compared.length * 0.15))
+  const all = [
+    ...findings,
+    ...sourceFindings(spanRates(compared, bench, SOURCE_KEYS), versusLabel, srcMin),
+    ...itemFindings(timings.data ?? [], (id) => assets.itemById.get(id)?.name ?? '', (id) => assets.itemById.get(id)?.cost ?? 0, versusLabel, (h) => assets.heroById.get(h)?.name ?? ''),
+  ]
   return (
     <>
+      <Highlights findings={all} versusLabel={versusLabel} games={compared.length} />
       <Summary games={games} />
-      <p className="muted small">
-        {compared.length} of {games.length} games compared (heroes you played only once, or with too few {versusLabel}, are left out).
-      </p>
-      <Findings title="What to work on" findings={findings} />
-      <h3>When in the game you fall behind or pull ahead</h3>
-      <SpanTable rates={rates} minGames={3} versusLabel={versusLabel} />
-      <TotalChart totals={totals} versusLabel={versusLabel} />
-      <SourceTable games={compared} bench={bench} minGames={Math.max(3, Math.ceil(compared.length * 0.15))} versusLabel={versusLabel} />
-      <h3>Heroes</h3>
-      <HeroTable assets={assets} games={games} bench={bench} versusLabel={versusLabel} onPick={openHero} />
-      <h3>Item timings</h3>
-      {timings.data ? <Timings assets={assets} rows={timings.data.slice(0, 12)} versusLabel={versusLabel} showHero /> : <p className="muted small">Loading item timings…</p>}
-      <h3>Recent games</h3>
-      <GameList assets={assets} games={games} bench={bench} versusLabel={versusLabel} onPick={openMatch} />
+      <Section title="When in the game you fall behind" how={`Your numbers per minute in each part of the game vs ${versusLabel}. Green: you get more. Red: you get less (for deaths, red means you die more).`}>
+        <SpanTable rates={rates} minGames={3} versusLabel={versusLabel} />
+        <TotalChart totals={totals} versusLabel={versusLabel} />
+      </Section>
+      <Section title="Where your souls come from" how="Souls a minute from each source in each part of the game. Bold is where most souls come from.">
+        <SourceTable games={compared} bench={bench} minGames={srcMin} versusLabel={versusLabel} />
+      </Section>
+      <Section title="Item timings" how={`When you buy your usual items vs ${versusLabel}. Latest first.`}>
+        {timings.data ? <Timings assets={assets} rows={timings.data.slice(0, 12)} versusLabel={versusLabel} showHero /> : <p className="muted small">Loading item timings…</p>}
+      </Section>
+      <Section title="Heroes" how="Click a hero for its own breakdown.">
+        <HeroTable assets={assets} games={games} bench={bench} versusLabel={versusLabel} onPick={openHero} />
+      </Section>
+      <Section title="Recent games" how="Click a game for the full breakdown of that match.">
+        <GameList assets={assets} games={games} bench={bench} versusLabel={versusLabel} onPick={openMatch} />
+      </Section>
+      <AllFindings findings={all} note={`${compared.length} of ${games.length} games compared (heroes played once, or with too few ${versusLabel}, are left out).`} />
     </>
   )
 }
@@ -208,19 +220,28 @@ function HeroView({ assets, heroId, games, bench, versusLabel, peerF, openMatch 
   if (!b) return <p className="muted">Not enough {versusLabel} on {name} in the last 30 days to compare.</p>
   const minGames = games.length >= 3 ? 2 : 1
   const findings = [...startFindings(games, bench, versusLabel), ...timingFindings(rates, totals, versusLabel, Math.max(minGames, Math.ceil(games.length * 0.15))), ...deathFindings(games, bench, versusLabel)]
+  const srcMin = Math.max(minGames, Math.ceil(games.length * 0.15))
+  const timingRows = peer.data ? itemTimings(games, peer.data, 0.25) : []
+  const all = [...findings, ...sourceFindings(spanRates(games, bench, SOURCE_KEYS), versusLabel, srcMin), ...itemFindings(timingRows, (id) => assets.itemById.get(id)?.name ?? '', (id) => assets.itemById.get(id)?.cost ?? 0, versusLabel)]
   return (
     <>
-      <Summary games={games} />
       {games.length < 3 && <p className="muted small">Only {games.length} game{games.length === 1 ? '' : 's'} on {name}: read these as hints, not facts.</p>}
-      <Findings title={`What to work on with ${name}`} findings={findings} />
-      <h3>When in the game you fall behind or pull ahead</h3>
-      <SpanTable rates={rates} minGames={minGames} versusLabel={versusLabel} />
-      <TotalChart totals={totals} versusLabel={versusLabel} />
-      <SourceTable games={games} bench={bench} minGames={Math.max(minGames, Math.ceil(games.length * 0.15))} versusLabel={versusLabel} />
-      <h3>Item timings on {name}</h3>
-      {peer.data ? <Timings assets={assets} rows={itemTimings(games, peer.data, 0.25)} versusLabel={versusLabel} /> : <p className="muted small">Loading…</p>}
-      <h3>Games on {name}</h3>
-      <GameList assets={assets} games={games} bench={bench} versusLabel={versusLabel} onPick={openMatch} />
+      <Highlights findings={all} versusLabel={versusLabel} games={games.length} hero={name} />
+      <Summary games={games} />
+      <Section title="When in the game you fall behind" how={`Your numbers per minute in each part of the game vs ${versusLabel} on ${name}. Green: you get more. Red: you get less.`}>
+        <SpanTable rates={rates} minGames={minGames} versusLabel={versusLabel} />
+        <TotalChart totals={totals} versusLabel={versusLabel} />
+      </Section>
+      <Section title="Where your souls come from" how="Souls a minute from each source in each part of the game. Bold is where most souls come from.">
+        <SourceTable games={games} bench={bench} minGames={srcMin} versusLabel={versusLabel} />
+      </Section>
+      <Section title={`Item timings on ${name}`} how={`When you buy your usual items vs ${versusLabel}. Latest first.`}>
+        {peer.data ? <Timings assets={assets} rows={timingRows} versusLabel={versusLabel} /> : <p className="muted small">Loading…</p>}
+      </Section>
+      <Section title={`Games on ${name}`} how="Click a game for the full breakdown of that match.">
+        <GameList assets={assets} games={games} bench={bench} versusLabel={versusLabel} onPick={openMatch} />
+      </Section>
+      <AllFindings findings={all} />
     </>
   )
 }
@@ -240,7 +261,7 @@ function MatchView({ assets, accountId, matchId, bench, versusLabel, peerF }: { 
   const mate = f.players.filter((p) => p.team === f.team && p.lane === f.lane && p.slot !== f.slot && f.lane)
   const last = g.snaps[g.snaps.length - 1]
   const heroOf = (slot: number) => assets.heroById.get(f.players.find((p) => p.slot === slot)?.hero ?? 0)
-  const findings = matchFindings(f, bench, versusLabel)
+  const findings = b ? [...matchFindings(f, bench, versusLabel), ...sourceFindings(spanRates([g], bench, SOURCE_KEYS), versusLabel, 1)] : []
   // lane vs lane opponents at 3/6/9/12 min
   const laneRows = [180, 360, 540, 720].filter((t) => g.snaps.some((s) => s.t === t))
   const avgOpp = (t: number, k: keyof Snap) => {
@@ -273,7 +294,7 @@ function MatchView({ assets, accountId, matchId, bench, versusLabel, peerF }: { 
         </div>
       </div>
       {!b && <p className="muted small">Not enough {versusLabel} on {hero?.name} to compare this match.</p>}
-      {b && <Findings title="Biggest moments" findings={findings} />}
+      {b && <Highlights findings={findings} versusLabel={versusLabel} games={1} />}
       <LineChart title="Souls through the game" series={series} />
       {b && (
         <>
@@ -540,6 +561,67 @@ function Summary({ games }: { games: CGame[] }) {
   )
 }
 
+/** The top of every view: the three biggest mistakes, big and numbered, and what's going well. */
+function Highlights({ findings, versusLabel, games, hero }: { findings: Finding[]; versusLabel: string; games: number; hero?: string }) {
+  const { bad, good } = highlights(findings)
+  if (!bad.length && !good.length) return null
+  return (
+    <div className="highlights">
+      <div className="hl-col">
+        <h3>Biggest mistakes{hero ? ` on ${hero}` : ''}</h3>
+        {bad.length ? (
+          <ol className="hl-list">
+            {bad.map((f, i) => (
+              <li key={i} className="bad">
+                <b>{f.text}</b>
+                {f.tip && <span>{f.tip}.</span>}
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="muted">Nothing big: you're level with or ahead of {versusLabel} almost everywhere.</p>
+        )}
+      </div>
+      {good.length > 0 && (
+        <div className="hl-col">
+          <h3>What you do best</h3>
+          <ul className="hl-list">
+            {good.map((f, i) => (
+              <li key={i} className="good">
+                <b>{f.text}</b>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <small className="muted hl-note">
+        Compared with {versusLabel} on the same hero{games > 1 ? `, over ${games} games` : ''}. Everything else is in the sections below.
+      </small>
+    </div>
+  )
+}
+
+function Section({ title, how, children }: { title: string; how: string; children: React.ReactNode }) {
+  return (
+    <section className="coachsec">
+      <h3>{title}</h3>
+      <p className="muted small how">{how}</p>
+      {children}
+    </section>
+  )
+}
+
+function AllFindings({ findings, note }: { findings: Finding[]; note?: string }) {
+  if (!findings.length) return null
+  return (
+    <details className="coachsec allfindings">
+      <summary>Every finding ({findings.length})</summary>
+      <Findings title="" findings={findings} />
+      {note && <p className="muted small">{note}</p>}
+    </details>
+  )
+}
+
 function Findings({ title, findings }: { title: string; findings: Finding[] }) {
   if (!findings.length) return null
   const bad = findings.filter((f) => f.tone === 'bad')
@@ -547,12 +629,12 @@ function Findings({ title, findings }: { title: string; findings: Finding[] }) {
   const good = findings.filter((f) => f.tone === 'good')
   return (
     <>
-      <h3>{title}</h3>
-      <FindingList list={[...bad.slice(0, 8), ...info]} />
+      {title && <h3>{title}</h3>}
+      <FindingList list={[...bad, ...info]} />
       {good.length > 0 && (
         <>
           <h4>Doing well</h4>
-          <FindingList list={good.slice(0, 6)} />
+          <FindingList list={good} />
         </>
       )}
     </>
@@ -669,7 +751,6 @@ function SourceTable({ games, bench, minGames, versusLabel }: { games: CGame[]; 
   const info = found.filter((f) => f.tone === 'info').slice(0, 3)
   return (
     <>
-      <h3>Where your souls come from, by part of the game</h3>
       <div className="tablewrap">
         <table className="items heat">
           <thead>

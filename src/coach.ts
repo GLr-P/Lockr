@@ -223,38 +223,88 @@ interface RawCurve {
 }
 const MIN_CURVE_SAMPLES = 30
 
+/** One averaged curve row (all *_avg fields) as a snapshot. */
+export const curveSnap = (c: RawCurve): Snap => ({
+    t: c.game_time,
+    souls: c.net_worth_avg,
+    kills: c.kills_avg,
+    deaths: c.deaths_avg,
+    assists: c.assists_avg,
+    lh: c.creep_kills_avg,
+    denies: c.denies_avg,
+    dmg: c.player_damage_avg,
+    heal: c.player_healing_avg,
+    obj: c.boss_damage_avg,
+    lost: c.gold_death_loss_avg,
+    lane: c.gold_lane_creep_avg + c.gold_lane_creep_orbs_avg,
+    jungle: c.gold_neutral_creep_avg + c.gold_neutral_creep_orbs_avg,
+    fromKills: c.gold_player_avg + c.gold_player_orbs_avg,
+    fromObj: c.gold_boss_avg + c.gold_boss_orb_avg,
+    fromAssists: c.gold_assists_avg ?? 0,
+    boxes: c.gold_breakable_avg ?? 0,
+    other: ['treasure', 'denied', 'team_bonus', 'ability_assassinate', 'item_trophy_collector', 'item_cultist_sacrifice', 'item_goose_egg'].reduce((a, k) => a + (c[`gold_${k}_avg`] ?? 0), 0),
+  })
+
 /** Average snapshot of every game on the hero in the benchmark filters, by time. */
 export function benchmark(heroId: number, f: Filters, assets: Assets): Promise<Map<number, Snap>> {
   return get<RawCurve[]>('/v1/analytics/player-performance-curve', { ...filterParams(f, assets), hero_ids: [heroId], resolution: 0 }).then(
-    (rows) =>
-      new Map(
-        rows
-          .filter((c) => c.samples >= MIN_CURVE_SAMPLES)
-          .map((c) => [
-            c.game_time,
-            {
-              t: c.game_time,
-              souls: c.net_worth_avg,
-              kills: c.kills_avg,
-              deaths: c.deaths_avg,
-              assists: c.assists_avg,
-              lh: c.creep_kills_avg,
-              denies: c.denies_avg,
-              dmg: c.player_damage_avg,
-              heal: c.player_healing_avg,
-              obj: c.boss_damage_avg,
-              lost: c.gold_death_loss_avg,
-              lane: c.gold_lane_creep_avg + c.gold_lane_creep_orbs_avg,
-              jungle: c.gold_neutral_creep_avg + c.gold_neutral_creep_orbs_avg,
-              fromKills: c.gold_player_avg + c.gold_player_orbs_avg,
-              fromObj: c.gold_boss_avg + c.gold_boss_orb_avg,
-              fromAssists: c.gold_assists_avg ?? 0,
-              boxes: c.gold_breakable_avg ?? 0,
-              other: ['treasure', 'denied', 'team_bonus', 'ability_assassinate', 'item_trophy_collector', 'item_cultist_sacrifice', 'item_goose_egg'].reduce((a, k) => a + (c[`gold_${k}_avg`] ?? 0), 0),
-            },
-          ]),
-      ),
+    (rows) => new Map(rows.filter((c) => c.samples >= MIN_CURVE_SAMPLES).map((c) => [c.game_time, curveSnap(c)])),
   )
+}
+
+/**
+ * The hero's curve split by rank tier (one request, bucket=avg_badge), badges of a tier averaged by samples.
+ * Also used for pros (account_ids, no split). Times with too few games are dropped.
+ */
+export async function curvesByTier(heroId: number, params: Record<string, unknown>, split: boolean, minSamples = MIN_CURVE_SAMPLES): Promise<Map<number, Map<number, Snap>>> {
+  const rows = await get<(RawCurve & { bucket?: number })[]>('/v1/analytics/player-performance-curve', { ...params, hero_ids: [heroId], resolution: 0, bucket: split ? 'avg_badge' : undefined })
+  const groups = new Map<number, Map<number, { n: number; sum: Record<string, number> }>>()
+  for (const r of rows) {
+    const tier = split ? Math.floor((r.bucket ?? 0) / 10) : -1
+    if (split && tier < 1) continue
+    if (!groups.has(tier)) groups.set(tier, new Map())
+    const g = groups.get(tier)!
+    const e = g.get(r.game_time) ?? { n: 0, sum: {} }
+    for (const [k, v] of Object.entries(r)) if (k.endsWith('_avg') && typeof v === 'number') e.sum[k] = (e.sum[k] ?? 0) + v * r.samples
+    e.n += r.samples
+    g.set(r.game_time, e)
+  }
+  const out = new Map<number, Map<number, Snap>>()
+  for (const [tier, g] of groups) {
+    const m = new Map<number, Snap>()
+    for (const [t, e] of g) {
+      if (e.n < minSamples) continue
+      const avg: Record<string, number> = { game_time: t, samples: e.n }
+      for (const k in e.sum) avg[k] = e.sum[k] / e.n
+      m.set(t, curveSnap(avg as RawCurve))
+    }
+    out.set(tier, m)
+  }
+  return out
+}
+
+/** Per-minute rates between two fixed times (a part of the game), the player's games vs a benchmark. */
+export function phaseRates(games: CGame[], bench: Bench, keys: (keyof Snap)[], from: number, to: number): { you: Record<string, number>; peer: Record<string, number>; games: number } {
+  const you: Record<string, number> = {}
+  const peer: Record<string, number> = {}
+  for (const k of keys) (you[k] = 0), (peer[k] = 0)
+  let n = 0
+  for (const g of games) {
+    const b = bench(g.hero)
+    const s1 = at(g, to)
+    const s0 = from ? at(g, from) : zero
+    const p1 = b?.get(to)
+    const p0 = from ? b?.get(from) : zero
+    if (!s1 || !s0 || !p1 || !p0) continue
+    n++
+    for (const k of keys) {
+      you[k] += (s1[k] as number) - (s0[k] as number)
+      peer[k] += (p1[k] as number) - (p0[k] as number)
+    }
+  }
+  const dt = ((to - from) / 60) * n
+  for (const k of keys) if (dt) (you[k] /= dt), (peer[k] /= dt)
+  return { you, peer, games: n }
 }
 
 /** Average buy time (seconds) of each item on the hero in the benchmark filters. */
@@ -359,8 +409,11 @@ export interface Finding {
   tone: 'good' | 'bad' | 'info'
   text: string
   tip?: string
+  weight?: number // how much it matters, for picking the biggest mistakes (about 1 = a big one)
+  topic?: string // the highlights take one finding per topic
 }
 
+const num = (x: number) => Math.round(x).toLocaleString("en-US")
 const pctText = (x: number) => `${x >= 0 ? '+' : '−'}${Math.round(Math.abs(x) * 100)}%`
 
 /**
@@ -382,6 +435,7 @@ export function timingFindings(rates: Record<string, Cell[]>, totals: Record<str
       out.push({
         tone: 'bad',
         weight: -worst.v * (m.key === 'souls' ? 2 : m.key === 'deaths' ? 1.5 : 1),
+        topic: m.key,
         text:
           m.key === 'deaths'
             ? `You die ${pctText(r).replace('+', '')} more often than ${versus} at ${span(worst.i)} min.`
@@ -394,6 +448,7 @@ export function timingFindings(rates: Record<string, Cell[]>, totals: Record<str
       out.push({
         tone: 'good',
         weight: best.v * 0.6,
+        topic: m.key,
         text: m.key === 'deaths' ? `You die ${pctText(-r).replace('+', '')} less than ${versus} at ${span(best.i)} min.` : `Your best ${name} per minute: ${span(best.i)} min, ${pctText(r)} vs ${versus}.`,
       })
     }
@@ -406,11 +461,12 @@ export function timingFindings(rates: Record<string, Cell[]>, totals: Record<str
         out.push({
           tone: 'bad',
           weight: 0.4 + -tot[tot.length - 1],
+          topic: m.key,
           text: `By ${mins(STAMPS[idx[from]])} min you're 10%+ behind ${versus} on total ${name}, and you stay behind for the rest of the game.`,
         })
     }
   }
-  return out.sort((a, b) => b.weight - a.weight).map(({ weight: _w, ...f }) => f)
+  return out.sort((a, b) => b.weight - a.weight)
 }
 
 /** Deaths: how many happen in lane, how long you're dead, how fast you die. */
@@ -425,18 +481,20 @@ export function deathFindings(games: CGame[], bench: Bench, versus: string): Fin
     if (Math.abs(r) >= 0.2)
       out.push({
         tone: r > 0 ? 'bad' : 'good',
+        weight: Math.abs(r) * 1.2,
         text: `${c.you.toFixed(1)} deaths in the first 9 minutes per game, ${versus} ${c.peer.toFixed(1)}.`,
         tip: r > 0 ? 'Early deaths cost the most souls and lane pressure: respect the enemy’s power spikes and keep stamina for escaping' : undefined,
       })
   }
   const dead = games.reduce((a, g) => a + g.deaths.reduce((x, d) => x + d.dur, 0), 0)
   const time = games.reduce((a, g) => a + g.dur, 0)
-  if (time) out.push({ tone: dead / time > 0.12 ? 'bad' : 'info', text: `You spend ${Math.round((dead / time) * 100)}% of the game dead (${(dead / games.length / 60).toFixed(1)} min a game).` })
+  if (time) out.push({ tone: dead / time > 0.12 ? 'bad' : 'info', weight: (dead / time) * 5, text: `You spend ${Math.round((dead / time) * 100)}% of the game dead (${(dead / games.length / 60).toFixed(1)} min a game).` })
   const all = games.flatMap((g) => g.deaths).filter((d) => d.ttk > 0 && d.ttk < 60)
   if (all.length >= 8 && all.filter((d) => d.ttk < 3).length / all.length >= 0.2) {
     const fast = all.filter((d) => d.ttk < 3).length / all.length
     out.push({
       tone: fast > 0.35 ? 'bad' : 'info',
+      weight: fast * 1.5,
       text: `${Math.round(fast * 100)}% of your deaths take under 3 seconds from the first hit.`,
       tip: fast > 0.35 ? 'That usually means getting caught out or burst from range: watch the minimap, and hold a defensive item or escape for when you’re jumped' : undefined,
     })
@@ -454,6 +512,7 @@ export function startFindings(games: CGame[], bench: Bench, versus: string): Fin
   const wr = (xs: typeof gaps) => xs.filter((x) => x.g.win).length / xs.length
   out.push({
     tone: ahead.length / gaps.length >= 0.5 ? 'good' : 'bad',
+    weight: Math.abs(ahead.length / gaps.length - 0.5) * 3,
     text: `You're ahead of ${versus} on souls at 12 min in ${ahead.length} of ${gaps.length} games.`,
   })
   if (ahead.length >= 3 && behind.length >= 3)
@@ -474,7 +533,7 @@ export function startFindings(games: CGame[], bench: Bench, versus: string): Fin
     const half = Math.floor(sorted.length / 2)
     const avg = (xs: typeof gaps) => xs.reduce((a, x) => a + x.gap, 0) / xs.length
     const d = avg(sorted.slice(half)) - avg(sorted.slice(0, half))
-    if (Math.abs(d) >= 0.05) out.push({ tone: d > 0 ? 'good' : 'bad', text: `Your 12 min souls are ${d > 0 ? 'improving' : 'getting worse'}: ${pctText(d)} in your newer games compared with your older ones.` })
+    if (Math.abs(d) >= 0.05) out.push({ tone: d > 0 ? 'good' : 'bad', weight: Math.abs(d) * 6, text: `Your 12 min souls are ${d > 0 ? 'improving' : 'getting worse'}: ${pctText(d)} in your newer games compared with your older ones.` })
   }
   return out
 }
@@ -639,13 +698,15 @@ export function matchFindings(f: FullMatch, bench: Bench, versus: string): Findi
     const r = avg ? mine / avg - 1 : 0
     out.push({
       tone: r >= 0.05 ? 'good' : r <= -0.05 ? 'bad' : 'info',
+      weight: Math.abs(r) * 4,
+      topic: 'lane',
       text: r >= 0.05 ? `You won your lane: ${pctText(r)} souls vs your lane enemies at ${mins(t)} min.` : r <= -0.05 ? `You lost your lane: ${pctText(r)} souls vs your lane enemies at ${mins(t)} min.` : `Even lane: about the same souls as your lane enemies at ${mins(t)} min.`,
     })
   }
   const early = g.deaths.filter((d) => d.t < 600).length
-  if (early >= 2) out.push({ tone: 'bad', text: `${early} deaths in the first 10 minutes.`, tip: 'Early deaths give your lane enemy free souls and tower damage' })
+  if (early >= 2) out.push({ tone: 'bad', weight: early * 0.4, topic: 'deaths-early', text: `${early} deaths in the first 10 minutes.`, tip: 'Early deaths give your lane enemy free souls and tower damage' })
   const dead = g.deaths.reduce((a, d) => a + d.dur, 0)
-  if (dead / g.dur > 0.15) out.push({ tone: 'bad', text: `Dead for ${Math.round((dead / g.dur) * 100)}% of the game.` })
+  if (dead / g.dur > 0.15) out.push({ tone: 'bad', weight: (dead / g.dur) * 5, topic: 'dead', text: `Dead for ${Math.round((dead / g.dur) * 100)}% of the game.` })
   return [...out, ...timingFindings(spanRates([g], bench), totalsAt([g], bench), versus, 1, ['souls', 'lh', 'dmg'], 0.25)]
 }
 
@@ -654,7 +715,7 @@ export function matchFindings(f: FullMatch, bench: Bench, versus: string): Findi
 export const SOURCES: { key: keyof Snap; label: string; tip: string }[] = [
   { key: 'lane', label: 'Minions', tip: 'Last-hit lane creeps and secure their orbs, and push waves before rotating' },
   { key: 'jungle', label: 'Camps', tip: 'Clear camps on your way between lanes and fights, and take the big camps when your lane is pushed' },
-  { key: 'boxes', label: 'Boxes', tip: 'Break crates and statues you pass, especially early' },
+  { key: 'boxes', label: 'Boxes', tip: 'Break crates and statues you pass on the way to lanes, camps and fights' },
   { key: 'fromKills', label: 'Kills', tip: 'Look for picks on enemies who are low or alone' },
   { key: 'fromAssists', label: 'Assists', tip: 'Join fights near you so you share the kill souls' },
   { key: 'fromObj', label: 'Objectives', tip: 'Take guardians, walkers and the mid boss when the enemy is dead or away' },
@@ -675,23 +736,29 @@ export function sourceFindings(rates: Record<string, Cell[]>, versus: string, mi
   const out: Finding[] = []
   const behind = gaps.filter((g) => g.gap <= -150 && g.c.peer > 0 && g.c.you / g.c.peer < 0.85).sort((a, b) => a.gap - b.gap)
   const ahead = gaps.filter((g) => g.gap >= 150 && g.c.you / Math.max(1, g.c.peer) > 1.15).sort((a, b) => b.gap - a.gap)
-  // one line per source: its worst span
-  const seen = new Set<string>()
-  for (const g of behind) {
-    if (seen.has(g.s.key) || out.length >= 4) continue
-    seen.add(g.s.key)
-    out.push({
-      tone: 'bad',
-      text: `${g.s.label} at ${span(g.i)} min: ${Math.round(-g.gap)} fewer souls than ${versus} (you ${Math.round(g.c.you)} a minute, they ${Math.round(g.c.peer)}).`,
-      tip: g.s.tip || undefined,
-    })
+  // one line per part of the game, the sources that fell behind (or pulled ahead) together, biggest first
+  const merge = (list: typeof gaps, tone: 'bad' | 'good', n: number) => {
+    const by = new Map<number, typeof gaps>()
+    for (const g of list) by.set(g.i, [...(by.get(g.i) ?? []), g])
+    return [...by.entries()]
+      .map(([i, gs]) => ({ i, gs, total: gs.reduce((x, g) => x + Math.abs(g.gap), 0) }))
+      .sort((x, y) => y.total - x.total)
+      .slice(0, n)
+      .map(({ i, gs, total }) => {
+        const parts = gs.map((g) => `${g.s.label.toLowerCase()} ${tone === 'bad' ? '−' : '+'}${num(Math.abs(g.gap))}`).join(', ')
+        const one = gs.length === 1 ? gs[0] : null
+        return {
+          tone,
+          weight: total / (tone === 'bad' ? 400 : 600),
+          topic: "souls", // same topic as the souls-per-minute finding: one souls line in the highlights
+          text: one
+            ? `${one.s.label} at ${span(i)} min: ${num(total)} ${tone === 'bad' ? 'fewer' : 'more'} souls than ${versus} (you ${Math.round(one.c.you)} a minute, they ${Math.round(one.c.peer)}).`
+            : `At ${span(i)} min: ${num(total)} ${tone === 'bad' ? 'fewer' : 'more'} souls than ${versus} (${parts}).`,
+          tip: tone === 'bad' ? gs[0].s.tip || undefined : undefined,
+        } as Finding
+      })
   }
-  seen.clear()
-  for (const g of ahead) {
-    if (seen.has(g.s.key) || seen.size >= 3) continue
-    seen.add(g.s.key)
-    out.push({ tone: 'good', text: `${g.s.label} at ${span(g.i)} min: ${Math.round(g.gap)} more souls than ${versus} (you ${Math.round(g.c.you)} a minute, they ${Math.round(g.c.peer)}).` })
-  }
+  out.push(...merge(behind, 'bad', 4), ...merge(ahead, 'good', 3))
   // main source per span, where yours differs from theirs
   for (const i of spans) {
     const top = (side: 'you' | 'peer') => SOURCES.reduce((a, s) => (rates[s.key][i][side] > rates[a.key][i][side] ? s : a))
@@ -700,4 +767,37 @@ export function sourceFindings(rates: Record<string, Cell[]>, versus: string, mi
     if (y.key !== p.key) out.push({ tone: 'info', text: `At ${span(i)} min most of your souls come from ${y.label.toLowerCase()}; for ${versus} it's ${p.label.toLowerCase()}.` })
   }
   return out
+}
+
+/** Items bought 2+ min later than the benchmark, as findings (for the highlights). */
+export function itemFindings(rows: ItemTiming[], name: (id: number) => string, cost: (id: number) => number, versus: string, heroName?: (id: number) => string): Finding[] {
+  // cheap items bought late are usually a different build order, not lost farm
+  return rows
+    .filter((r) => r.you - r.peer >= 120 && cost(r.id) >= 1250)
+    .slice(0, 3)
+    .map((r) => ({
+      tone: 'bad' as const,
+      weight: ((r.you - r.peer) / 600) * Math.min(1, r.games / 6),
+      topic: 'items',
+      text: `${name(r.id)}${heroName && (r as ItemTiming & { hero?: number }).hero ? ` on ${heroName((r as ItemTiming & { hero?: number }).hero!)}` : ''}: you buy it ${Math.round((r.you - r.peer) / 60)} min later than ${versus} (${Math.floor(r.you / 60)}:${String(Math.round(r.you % 60)).padStart(2, '0')} vs ${Math.floor(r.peer / 60)}:${String(Math.round(r.peer % 60)).padStart(2, '0')}).`,
+      tip: 'A late core item usually means lost farm before it, or a slower route than needed',
+    }))
+}
+
+/** The biggest mistakes and strengths: worst first, one per topic. */
+export function highlights(all: Finding[]): { bad: Finding[]; good: Finding[] } {
+  const pick = (tone: 'bad' | 'good', n: number) => {
+    const seen = new Set<string>()
+    return all
+      .filter((f) => f.tone === tone)
+      .sort((a, b) => (b.weight ?? 0.3) - (a.weight ?? 0.3))
+      .filter((f) => {
+        const t = f.topic ?? f.text
+        if (seen.has(t)) return false
+        seen.add(t)
+        return true
+      })
+      .slice(0, n)
+  }
+  return { bad: pick('bad', 3), good: pick('good', 3) }
 }
