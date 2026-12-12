@@ -3013,3 +3013,5 @@ table.heat td:first-child { text-align: left; }
 .markbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; background: var(--panel); border: 1px dashed var(--accent); border-radius: 10px; padding: 8px 12px; margin: 8px 0; font-size: 14px; }
 .markbadge { font-size: 12px; color: var(--accent); border: 1px solid var(--accent); border-radius: 10px; padding: 1px 8px; white-space: nowrap; }
 .matchhead .markbtn, .matchhead .markbadge { margin-left: auto; }
+
+.refreshbtn { margin: 8px 12px 0; }

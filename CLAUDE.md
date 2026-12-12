@@ -14,7 +14,7 @@ Deadlock build research web app. Hub docs: `../ABOUTME.md`, `../Information/PLAN
 ## Architecture
 
 - Static Vite + React + TS. No server; the browser calls https://api.deadlock-api.com (CORS open, no key).
-- `src/api.ts`: the only place that fetches. Dedupes, caches 1 h (memory + sessionStorage), max 4 in flight, retries 429/503 with Retry-After.
+- `src/api.ts`: the only place that fetches. Dedupes, caches 1 h (memory + sessionStorage; one player's own data, `isPlayerData`, only 5 min: the API holds it 2-5 min, analytics 1 h), max 4 in flight, retries 429/503 with Retry-After. `refreshAll()` (sidebar "Refresh data"): clears every cache, marks `getSaved` copies stale, sets a `_fresh` token added to player requests (the API accepts unknown params), reloads.
 - `src/data.ts`: heroes/items/ranks assets, `Filters` → API params (`filterParams`; timestamps rounded to the UTC day so the API cache hits).
 - `src/stats.ts`: Wilson interval, item rows (pick rate, win rate, delta, "sure delta" = low end of 95% range − base).
 - `src/BuildExplorer.tsx`: item table; clicking items adds them to `include_item_ids` (next-item explorer).

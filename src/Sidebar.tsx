@@ -1,3 +1,4 @@
+import { refreshAll } from './api'
 // Left navigation: logo, the tabs with icons, and a small footer.
 import type { Hero } from './data'
 
@@ -105,6 +106,9 @@ export function Sidebar({ tab, setTab, hero }: { tab: Tab; setTab: (t: Tab) => v
           <span>{hero.name}</span>
         </div>
       )}
+      <button className="btn refreshbtn" onClick={refreshAll} title="Fetch everything again now: new games show as soon as the stats site has them">
+        Refresh data
+      </button>
       <div className="sidefoot small muted">
         {window.lockrDesktop ? (
           'Lockr for Windows'
