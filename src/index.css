@@ -2997,3 +2997,15 @@ table.heat td:first-child { text-align: left; }
 .phase-like b { font-size: 17px; }
 @media (max-width: 800px) { .phase-likes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .ladder-table tr.lad-group td { text-align: left; color: var(--accent); font-weight: 600; padding-top: 10px; }
+
+.reporthead { display: flex; gap: 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin: 8px 0; }
+.reporthead div { display: grid; }
+.reporthead b { font-size: 18px; }
+.grades { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+.gradecard { display: grid; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+.grade { font-size: 34px; font-weight: 800; line-height: 1.1; }
+.grade.gA { color: var(--good); }
+.grade.gB { color: #a7cf6b; }
+.grade.gC { color: var(--text); }
+.grade.gD { color: #e0a35a; }
+.grade.gF { color: var(--bad); }

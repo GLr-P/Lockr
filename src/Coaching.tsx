@@ -6,6 +6,11 @@ import {
   aim,
   benchmark,
   SOURCE_KEYS,
+  AREAS,
+  areaScore,
+  grade,
+  likeThisGame,
+  type LikeRow,
   DEATH_KIND,
   deathReviewFindings,
   leadFindings,
@@ -56,7 +61,7 @@ const YOU = '#b8892f'
 const AVG = '#5a9fd6'
 const OPP = '#8f887c'
 
-type View = 'overall' | 'hero' | 'match'
+type View = 'overall' | 'week' | 'hero' | 'match'
 
 export function Coaching({ assets, filters, player, setPlayer }: { assets: Assets; filters: Filters; player: number; setPlayer: (id: number) => void }) {
   const players = savedPlayers()
@@ -132,6 +137,7 @@ export function Coaching({ assets, filters, player, setPlayer }: { assets: Asset
             ['overall', 'Overall'],
             ['hero', 'By hero'],
             ['match', 'One match'],
+            ['week', 'Report card'],
           ]}
         />
       </div>
@@ -152,9 +158,10 @@ export function Coaching({ assets, filters, player, setPlayer }: { assets: Asset
           <HeroView key={heroId} assets={assets} heroId={heroId} games={list.filter((g) => g.hero === heroId)} bench={bench} versusLabel={versusLabel} peerF={peerF} openMatch={(m) => (setMatchPick(m), setView('match'))} />
         </>
       )}
+      {list.length > 0 && ready && view === 'week' && <ReportCard assets={assets} games={list} bench={bench} versusLabel={versusLabel} openMatch={(m) => (setMatchPick(m), setView('match'))} />}
       {list.length > 0 && ready && view === 'match' && (
         <>
-          <MatchView key={matchId} assets={assets} accountId={id} matchId={matchId} bench={bench} versusLabel={versusLabel} peerF={peerF} />
+          <MatchView key={matchId} assets={assets} accountId={id} matchId={matchId} bench={bench} versusLabel={versusLabel} peerF={peerF} others={list.filter((g) => g.hero === matchHero && g.id !== matchId)} />
           <h3>Pick a match</h3>
           <GameList assets={assets} games={list} bench={bench} versusLabel={versusLabel} current={matchId} onPick={setMatchPick} />
         </>
@@ -253,7 +260,7 @@ function HeroView({ assets, heroId, games, bench, versusLabel, peerF, openMatch 
   )
 }
 
-function MatchView({ assets, accountId, matchId, bench, versusLabel, peerF }: { assets: Assets; accountId: number; matchId: number; bench: Bench; versusLabel: string; peerF: Filters }) {
+function MatchView({ assets, accountId, matchId, bench, versusLabel, peerF, others }: { assets: Assets; accountId: number; matchId: number; bench: Bench; versusLabel: string; peerF: Filters; others: CGame[] }) {
   const m = useLoad(() => fullMatch(matchId, accountId, assets), [matchId, accountId])
   const heroId = m.data?.game.hero ?? 0
   const peer = useLoad(() => (heroId ? buyTimes(heroId, peerF, assets) : Promise.resolve(new Map())), [heroId, peerF])
@@ -309,6 +316,7 @@ function MatchView({ assets, accountId, matchId, bench, versusLabel, peerF }: { 
       {!b && <p className="muted small">Not enough {versusLabel} on {hero?.name} to compare this match.</p>}
       <Highlights findings={findings} versusLabel={versusLabel} games={1} />
       <LineChart title="Souls through the game" series={series} />
+      <LikeThisGame g={g} others={others} hero={hero?.name ?? ''} />
       {b && (
         <>
           <h3>Minute by minute vs {versusLabel}</h3>
@@ -609,6 +617,144 @@ function DeathPatterns({ assets, accountId, games }: { assets: Assets; accountId
       )}
       <FindingList list={deathReviewFindings(all, data.data.length)} />
       <p className="muted small">Caught alone: no teammate alive within reach 2 seconds before dying. Outnumbered: two or more extra enemies (you and your teammates vs them).</p>
+    </>
+  )
+}
+
+/** This game next to your average win and loss on the same hero. */
+function LikeThisGame({ g, others, hero }: { g: CGame; others: CGame[]; hero: string }) {
+  if (others.length < 3) return null
+  const { rows, findings, likeLosses, counted } = likeThisGame(g, others)
+  const f = (r: LikeRow, v: number | null) => (v == null ? '–' : r.big ? compact(v) : String(Math.round(v * 10) / 10))
+  const closer = (r: LikeRow) => (r.win == null || r.loss == null ? '' : Math.abs(r.me - r.loss) < Math.abs(r.me - r.win) ? 'bad' : 'good')
+  return (
+    <section className="coachsec">
+      <h3>Compared with your other {hero} games</h3>
+      <p className="muted small how">
+        This game next to your average win and average loss on {hero} ({others.filter((o) => o.win).length} wins, {others.filter((o) => !o.win).length} losses in your recent games).
+        {counted >= 3 && (
+          <>
+            {' '}
+            <b className={likeLosses * 2 > counted ? 'bad' : 'good'}>
+              It looked like your {likeLosses * 2 > counted ? 'losses' : 'wins'} on {likeLosses * 2 > counted ? likeLosses : counted - likeLosses} of {counted} numbers.
+            </b>
+          </>
+        )}
+      </p>
+      <FindingList list={findings} />
+      <div className="tablewrap">
+        <table className="items">
+          <thead>
+            <tr>
+              <th></th>
+              <th>This game</th>
+              <th>Your average win</th>
+              <th>Your average loss</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.label}>
+                <td>{r.label}</td>
+                <td className={closer(r)}>
+                  <b>{f(r, r.me)}</b>
+                </td>
+                <td className="muted">{f(r, r.win)}</td>
+                <td className="muted">{f(r, r.loss)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">Green: closer to your wins. Red: closer to your losses.</p>
+    </section>
+  )
+}
+
+/** Grades per area for this week vs last week (or your last 10 games vs the 10 before), plus this week's biggest mistakes. */
+function ReportCard({ assets, games, bench, versusLabel, openMatch }: { assets: Assets; games: CGame[]; bench: Bench; versusLabel: string; openMatch: (m: number) => void }) {
+  const now = Date.now() / 1000
+  const WEEK = 7 * 86400
+  let cur = games.filter((g) => g.start >= now - WEEK && bench(g.hero))
+  let prev = games.filter((g) => g.start < now - WEEK && g.start >= now - 2 * WEEK && bench(g.hero))
+  let names = ['This week', 'Last week']
+  if (cur.length < 4) {
+    const ok = games.filter((g) => bench(g.hero))
+    cur = ok.slice(0, 10)
+    prev = ok.slice(10, 20)
+    names = [`Last ${cur.length} games`, `The ${prev.length} before`]
+  }
+  if (cur.length < 2) return <p className="muted">Not enough recent games for a report card.</p>
+  const wr = (xs: CGame[]) => (xs.length ? Math.round((xs.filter((g) => g.win).length / xs.length) * 100) : 0)
+  const rows = AREAS.map((a) => ({ a, now: areaScore(cur, bench, a), before: prev.length >= 2 ? areaScore(prev, bench, a) : null }))
+  const findings = [
+    ...startFindings(cur, bench, versusLabel),
+    ...timingFindings(spanRates(cur, bench), totalsAt(cur, bench), versusLabel, Math.max(2, Math.ceil(cur.length * 0.2))),
+    ...deathFindings(cur, bench, versusLabel),
+    ...sourceFindings(spanRates(cur, bench, SOURCE_KEYS), versusLabel, Math.max(2, Math.ceil(cur.length * 0.2))),
+  ]
+  const p = (v: number) => `${v >= 0 ? '+' : '−'}${Math.round(Math.abs(v) * 100)}%`
+  const change = (a: number, b: number) => (grade(a) === grade(b) ? `still ${grade(b)}, ${p(a)} → ${p(b)}` : `${grade(a)} → ${grade(b)} (${p(a)} → ${p(b)})`)
+  const better = rows.filter((r) => r.now && r.before && r.now.v - r.before.v >= 0.05)
+  const worse = rows.filter((r) => r.now && r.before && r.now.v - r.before.v <= -0.05)
+  return (
+    <>
+      <div className="reporthead">
+        <div>
+          <small className="muted">{names[0]}</small>
+          <b>
+            {cur.length} games · {wr(cur)}% won
+          </b>
+        </div>
+        {prev.length > 0 && (
+          <div>
+            <small className="muted">{names[1]}</small>
+            <b className="muted">
+              {prev.length} games · {wr(prev)}% won
+            </b>
+          </div>
+        )}
+      </div>
+      <div className="grades">
+        {rows.map(({ a, now: n, before: b }) => {
+          const d = n && b ? n.v - b.v : null
+          return (
+            <div key={a.key} className="gradecard">
+              <small className="muted">{a.label}</small>
+              <span className={`grade g${n ? grade(n.v) : 'x'}`}>{n ? grade(n.v) : '–'}</span>
+              <small>{n ? `${n.v >= 0 ? '+' : '−'}${Math.round(Math.abs(n.v) * 100)}% vs ${versusLabel.replace(' players', '')}` : 'not enough games'}</small>
+              {b && (
+                <small className={d == null ? 'muted' : d >= 0.05 ? 'good' : d <= -0.05 ? 'bad' : 'muted'}>
+                  {d != null && d >= 0.05 ? '▲ ' : d != null && d <= -0.05 ? '▼ ' : ''}
+                  {names[1].toLowerCase()}: {grade(b.v)}
+                </small>
+              )}
+              <small className="muted">{a.sub}</small>
+            </div>
+          )
+        })}
+      </div>
+      <p className="muted small">
+        Grades compare you with {versusLabel} on the same heroes: A is 15%+ better, B 5%+, C about the same, D 5%+ worse, F 15%+ worse.
+      </p>
+      {(better.length > 0 || worse.length > 0) && (
+        <ul className="findings">
+          {better.map((r) => (
+            <li key={r.a.key} className="good">
+              <b>{r.a.label} got better</b> than {names[1].toLowerCase()}: {change(r.before!.v, r.now!.v)}.
+            </li>
+          ))}
+          {worse.map((r) => (
+            <li key={r.a.key} className="bad">
+              <b>{r.a.label} got worse</b> than {names[1].toLowerCase()}: {change(r.before!.v, r.now!.v)}.
+            </li>
+          ))}
+        </ul>
+      )}
+      <Highlights findings={findings} versusLabel={versusLabel} games={cur.length} />
+      <Section title={`Games: ${names[0].toLowerCase()}`} how="Click a game for the full breakdown of that match.">
+        <GameList assets={assets} games={cur} bench={bench} versusLabel={versusLabel} onPick={openMatch} />
+      </Section>
     </>
   )
 }

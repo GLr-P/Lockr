@@ -917,3 +917,92 @@ export function leadFindings(f: FullMatch): Finding[] {
   }
   return out
 }
+
+// ---------- one game vs your other games on the hero ----------
+
+const sAt = (t: number, k: keyof Snap) => (g: CGame) => {
+  const s = at(g, t)
+  return s ? (s[k] as number) : null
+}
+export const COMPARE_ROWS: { label: string; low?: boolean; big?: boolean; get: (g: CGame) => number | null }[] = [
+  { label: 'Souls at 6 min', big: true, get: sAt(360, 'souls') },
+  { label: 'Souls at 12 min', big: true, get: sAt(720, 'souls') },
+  { label: 'Souls at 20 min', big: true, get: sAt(1200, 'souls') },
+  { label: 'Last hits by 9 min', get: sAt(540, 'lh') },
+  { label: 'Deaths by 12 min', low: true, get: sAt(720, 'deaths') },
+  { label: 'Deaths by 20 min', low: true, get: sAt(1200, 'deaths') },
+  { label: 'Kills + assists by 20 min', get: (g) => (at(g, 1200) ? at(g, 1200)!.kills + at(g, 1200)!.assists : null) },
+  { label: 'Hero damage by 20 min', big: true, get: sAt(1200, 'dmg') },
+  { label: 'Souls from camps by 12 min', big: true, get: sAt(720, 'jungle') },
+  { label: 'Souls from boxes by 12 min', big: true, get: sAt(720, 'boxes') },
+  { label: 'Objective damage by 20 min', big: true, get: sAt(1200, 'obj') },
+]
+
+export interface LikeRow {
+  label: string
+  low?: boolean
+  big?: boolean
+  me: number
+  win: number | null
+  loss: number | null
+  winN: number
+  lossN: number
+}
+/** This game next to your average win and average loss on the same hero (other games only). */
+export function likeThisGame(g: CGame, others: CGame[]): { rows: LikeRow[]; findings: Finding[]; likeLosses: number; counted: number } {
+  const avg = (xs: number[]) => (xs.length ? xs.reduce((a, x) => a + x, 0) / xs.length : null)
+  const rows: LikeRow[] = []
+  for (const r of COMPARE_ROWS) {
+    const me = r.get(g)
+    if (me == null) continue
+    const w = others.filter((o) => o.win).map(r.get).filter((x): x is number => x != null)
+    const l = others.filter((o) => !o.win).map(r.get).filter((x): x is number => x != null)
+    rows.push({ label: r.label, low: r.low, big: r.big, me, win: w.length >= 2 ? avg(w) : null, loss: l.length >= 2 ? avg(l) : null, winN: w.length, lossN: l.length })
+  }
+  // closer to your losses or your wins, on numbers where the two differ
+  let likeLosses = 0
+  let counted = 0
+  for (const r of rows) {
+    if (r.win == null || r.loss == null || Math.abs(r.win - r.loss) < 0.05 * Math.max(1, Math.abs(r.win))) continue
+    counted++
+    if (Math.abs(r.me - r.loss) < Math.abs(r.me - r.win)) likeLosses++
+  }
+  const fmt = (r: LikeRow, v: number) => (r.big ? num(v) : (Math.round(v * 10) / 10).toString())
+  const findings = rows
+    .filter((r) => r.win != null && r.win > 0)
+    .map((r) => {
+      const d = (r.me - r.win!) / Math.max(1, Math.abs(r.win!))
+      return { r, d: r.low ? -d : d }
+    })
+    .filter((x) => Math.abs(x.d) >= 0.1 && Math.abs(x.r.me - x.r.win!) >= (x.r.big ? 300 : 1))
+    .sort((a, b) => Math.abs(b.d) - Math.abs(a.d))
+    .slice(0, 4)
+    .map(({ r, d }) => ({
+      tone: (d < 0 ? 'bad' : 'good') as Finding['tone'],
+      weight: Math.min(2, Math.abs(d) * 2),
+      topic: 'like-' + r.label,
+      text: `${r.label}: ${fmt(r, r.me)} this game, ${fmt(r, r.win!)} in your average win${r.loss != null ? `, ${fmt(r, r.loss)} in your average loss` : ''}.`,
+    }))
+  return { rows, findings, likeLosses, counted }
+}
+
+// ---------- report card ----------
+
+export const AREAS: { key: string; label: string; sub: string; keys: (keyof Snap)[]; low?: boolean; from: number; to: number }[] = [
+  { key: 'lane', label: 'Lane', sub: 'souls, first 9 min', keys: ['souls', 'lh'], from: 0, to: 540 },
+  { key: 'farm', label: 'Farming', sub: 'souls, 9-20 min', keys: ['souls'], from: 540, to: 1200 },
+  { key: 'fight', label: 'Fighting', sub: 'kills and assists, 9-20 min', keys: ['kills', 'assists'], from: 540, to: 1200 },
+  { key: 'alive', label: 'Staying alive', sub: 'deaths, first 20 min', keys: ['deaths'], low: true, from: 0, to: 1200 },
+  { key: 'dmg', label: 'Damage', sub: 'hero damage, first 20 min', keys: ['dmg'], from: 0, to: 1200 },
+  { key: 'obj', label: 'Objectives', sub: 'objective damage, 9-20 min', keys: ['obj'], from: 540, to: 1200 },
+]
+/** How far above (+) or below (−) the benchmark you are in an area, over the games, as a fraction. */
+export function areaScore(games: CGame[], bench: Bench, area: (typeof AREAS)[number]): { v: number; games: number } | null {
+  const r = phaseRates(games, bench, area.keys, area.from, area.to)
+  if (r.games < 2) return null
+  const parts = area.keys.filter((k) => r.peer[k] > 0).map((k) => r.you[k] / r.peer[k] - 1)
+  if (!parts.length) return null
+  const v = parts.reduce((a, x) => a + x, 0) / parts.length
+  return { v: area.low ? -v : v, games: r.games }
+}
+export const grade = (v: number) => (v >= 0.15 ? 'A' : v >= 0.05 ? 'B' : v >= -0.05 ? 'C' : v >= -0.15 ? 'D' : 'F')
