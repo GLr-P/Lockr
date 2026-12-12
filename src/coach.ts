@@ -611,16 +611,42 @@ export interface FullMatch {
   team: number
   lane: number
   players: { slot: number; account: number; hero: number; team: number; lane: number; k: number; d: number; a: number; souls: number; lh: number; snaps: Snap[] }[]
-  // damage you dealt to / took from each enemy slot, whole game
-  dealt: Map<number, number>
-  taken: Map<number, number>
+  // damage you dealt to / took from each enemy slot, whole game (plain objects: the result is cached as JSON)
+  dealt: Record<number, number>
+  taken: Record<number, number>
   objectives: { team: number; id: number; t: number }[]
   buffs: { type: string; times: number[] }[]
+  deaths?: DeathReview[]
+}
+
+/** What was around you when you died, from everyone's position 2 seconds before. */
+export interface DeathReview {
+  t: number
+  ttk: number
+  dur: number
+  killerHero: number
+  allies: number // teammates alive within reach
+  enemies: number // enemies alive within reach
+  kind: 'alone' | 'outnumbered' | 'even' | 'unknown'
+  soulsBehind: number // killer's souls minus yours at that moment (positive = they had more)
+}
+export const DEATH_KIND = { alone: 'Caught alone', outnumbered: 'Outnumbered', even: 'Even fight', unknown: 'Not known' } as const
+const REACH = 2000 // map units: about the distance at which a teammate can still help in a fight
+
+/** Souls of a player at any time, between their snapshots. */
+export function soulsAt(snaps: Snap[], t: number): number {
+  let prev = { t: 0, souls: 0 }
+  for (const s of snaps) {
+    if (s.t >= t) return prev.souls + ((s.souls - prev.souls) * (t - prev.t)) / Math.max(1, s.t - prev.t)
+    prev = s
+  }
+  return prev.souls
 }
 
 interface RawFull {
   match_info: RawMatch & {
     objectives: { team: number | string; team_objective_id: number | string; destroyed_time_s: number }[]
+    match_paths?: { paths: { player_slot: number; x_min: number; y_min: number; x_max: number; y_max: number; x_pos: number[]; y_pos: number[]; health: number[] }[] }
     damage_matrix?: { damage_dealers: { dealer_player_slot: number; damage_sources: { damage_to_players: { target_player_slot: number; damage: number[] }[] }[] }[] }
     players: (RawPlayer & { power_up_buffs?: { type: string; pickup_times_s: number[] }[] })[]
   }
@@ -659,8 +685,9 @@ export function fullMatch(matchId: number, accountId: number, assets: Assets): P
         lh: p.last_hits ?? 0,
         snaps: [...(p.stats ?? [])].sort((a, b) => a.time_stamp_s - b.time_stamp_s).map(snapOf),
       })),
-      dealt: new Map(enemies.map((e) => [e.player_slot, lastDmg(me.player_slot, e.player_slot)])),
-      taken: new Map(enemies.map((e) => [e.player_slot, lastDmg(e.player_slot, me.player_slot)])),
+      dealt: Object.fromEntries(enemies.map((e) => [e.player_slot, lastDmg(me.player_slot, e.player_slot)])),
+      taken: Object.fromEntries(enemies.map((e) => [e.player_slot, lastDmg(e.player_slot, me.player_slot)])),
+      deaths: reviewDeaths(m, me, team),
       objectives: (m.objectives ?? [])
         .filter((o) => o.destroyed_time_s > 0)
         .map((o) => ({ team: teamNo(o.team), id: typeof o.team_objective_id === 'number' ? o.team_objective_id : 0, t: o.destroyed_time_s }))
@@ -800,4 +827,93 @@ export function highlights(all: Finding[]): { bad: Finding[]; good: Finding[] } 
       .slice(0, n)
   }
   return { bad: pick('bad', 3), good: pick('good', 3) }
+}
+
+type FullInfo = RawFull['match_info']
+/** Each death of the player: who was near (alive, within reach, 2 s before), the killer, and the souls gap to the killer. */
+function reviewDeaths(m: FullInfo, me: FullInfo['players'][number], team: number): DeathReview[] {
+  const paths = new Map((m.match_paths?.paths ?? []).map((p) => [p.player_slot, p]))
+  const snapsOf = new Map(m.players.map((p) => [p.player_slot, [...(p.stats ?? [])].sort((a, b) => a.time_stamp_s - b.time_stamp_s).map(snapOf)]))
+  const pos = (slot: number, t: number) => {
+    const p = paths.get(slot)
+    if (!p || t < 0 || t >= p.x_pos.length || !(p.health?.[t] > 0)) return null
+    return { x: p.x_min + (p.x_pos[t] / 16383) * (p.x_max - p.x_min), y: p.y_min + (p.y_pos[t] / 16383) * (p.y_max - p.y_min) }
+  }
+  return (me.death_details ?? []).map((d) => {
+    const t = Math.max(0, Math.round(d.game_time_s) - 2)
+    const mine = pos(me.player_slot, t)
+    let allies = 0
+    let enemies = 0
+    if (mine)
+      for (const p of m.players) {
+        if (p.player_slot === me.player_slot) continue
+        const q = pos(p.player_slot, t)
+        if (!q || Math.hypot(q.x - mine.x, q.y - mine.y) > REACH) continue
+        if (teamNo(p.team) === team) allies++
+        else enemies++
+      }
+    const killer = m.players.find((p) => p.player_slot === d.killer_player_slot)
+    // the killer was in the fight even when shooting from further away
+    if (mine && killer && teamNo(killer.team) !== team) enemies = Math.max(enemies, 1)
+    // you plus teammates vs enemies: outnumbered when they have two or more extra
+    const kind: DeathReview['kind'] = !mine ? 'unknown' : allies === 0 ? 'alone' : enemies >= allies + 1 + 2 ? 'outnumbered' : 'even'
+    return {
+      t: d.game_time_s,
+      ttk: d.time_to_kill_s,
+      dur: d.death_duration_s,
+      killerHero: killer?.hero_id ?? 0,
+      allies,
+      enemies,
+      kind,
+      soulsBehind: killer ? soulsAt(snapsOf.get(killer.player_slot) ?? [], d.game_time_s) - soulsAt(snapsOf.get(me.player_slot) ?? [], d.game_time_s) : 0,
+    }
+  })
+}
+
+/** Your team's souls lead at each snapshot (negative = behind), from everyone's snapshots. */
+export function teamLead(f: FullMatch): { t: number; lead: number }[] {
+  // fixed times only: players' end-of-game snapshots don't all line up
+  const times = f.game.snaps.map((s) => s.t).filter((t) => STAMPS.includes(t))
+  return times.map((t) => ({
+    t,
+    lead: f.players.reduce((a, p) => a + (p.team === f.team ? 1 : -1) * soulsAt(p.snaps, t), 0),
+  }))
+}
+
+/** Plain lines about deaths in one or more matches. */
+export function deathReviewFindings(list: DeathReview[], games: number): Finding[] {
+  if (list.length < (games > 1 ? 6 : 2)) return []
+  const out: Finding[] = []
+  list = list.filter((d) => d.kind !== 'unknown')
+  if (!list.length) return []
+  const share = (k: DeathReview['kind']) => list.filter((d) => d.kind === k).length / list.length
+  const alone = share('alone')
+  const outn = share('outnumbered')
+  if (alone >= 0.3)
+    out.push({ tone: 'bad', weight: alone * 2, topic: 'deaths-alone', text: `${Math.round(alone * 100)}% of your deaths happen with no teammate in reach.`, tip: 'Push lanes and farm far side only when you know where the enemies are, and group up when several are missing from the map' })
+  if (outn >= 0.3) out.push({ tone: 'bad', weight: outn * 1.5, topic: 'deaths-outnumbered', text: `${Math.round(outn * 100)}% of your deaths happen when outnumbered.`, tip: 'Back off when more enemies show up than you have teammates nearby' })
+  const behind = list.filter((d) => d.soulsBehind >= 3000).length / list.length
+  if (behind >= 0.4) out.push({ tone: 'bad', weight: behind, topic: 'deaths-behind', text: `In ${Math.round(behind * 100)}% of your deaths the killer had 3,000+ more souls than you.`, tip: 'Avoid fighting heroes far ahead of you alone: play near your team until you catch up' })
+  if (alone < 0.15 && list.length >= 6) out.push({ tone: 'good', weight: 0.5, topic: 'deaths-alone', text: `Only ${Math.round(alone * 100)}% of your deaths happen alone: you die with your team, not caught out.` })
+  return out
+}
+
+/** Throws, comebacks and your share of your team's souls. */
+export function leadFindings(f: FullMatch): Finding[] {
+  const lead = teamLead(f)
+  if (lead.length < 3) return []
+  const out: Finding[] = []
+  const max = lead.reduce((a, x) => (x.lead > a.lead ? x : a))
+  const min = lead.reduce((a, x) => (x.lead < a.lead ? x : a))
+  if (!f.game.win && max.lead >= 5000)
+    out.push({ tone: 'bad', weight: max.lead / 4000, topic: 'throw', text: `Thrown game: your team led by ${num(max.lead)} souls at ${mins(max.t)} min and still lost.`, tip: 'With a big lead, take objectives together instead of chasing kills, and don’t give picks' })
+  if (f.game.win && min.lead <= -5000) out.push({ tone: 'good', weight: -min.lead / 5000, topic: 'throw', text: `Comeback: your team was ${num(-min.lead)} souls behind at ${mins(min.t)} min and won.` })
+  const mates = f.players.filter((p) => p.team === f.team)
+  const total = mates.reduce((a, p) => a + p.souls, 0)
+  const mine = f.players.find((p) => p.slot === f.slot)?.souls ?? 0
+  if (total) {
+    const share = mine / total
+    out.push({ tone: share >= 0.19 ? 'good' : share <= 0.14 ? 'bad' : 'info', weight: Math.abs(share - 1 / 6) * 8, topic: 'share', text: `You had ${Math.round(share * 100)}% of your team's souls (an even share is 17%).` })
+  }
+  return out
 }

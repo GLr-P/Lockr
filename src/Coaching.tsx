@@ -6,6 +6,10 @@ import {
   aim,
   benchmark,
   SOURCE_KEYS,
+  DEATH_KIND,
+  deathReviewFindings,
+  leadFindings,
+  teamLead,
   highlights,
   itemFindings,
   SOURCES,
@@ -141,7 +145,7 @@ export function Coaching({ assets, filters, player, setPlayer }: { assets: Asset
       {games.data && !list.length && <p className="muted">No uploaded games with timelines yet. Upload your matches in the Upload tab.</p>}
       {list.length > 0 && !ready && !curves.error && <p className="muted">Loading {versusLabel}…</p>}
 
-      {list.length > 0 && ready && view === 'overall' && <Overall assets={assets} games={list} bench={bench} versusLabel={versusLabel} peerF={peerF} openHero={(h) => (setHeroPick(h), setView('hero'))} openMatch={(m) => (setMatchPick(m), setView('match'))} />}
+      {list.length > 0 && ready && view === 'overall' && <Overall assets={assets} accountId={id} games={list} bench={bench} versusLabel={versusLabel} peerF={peerF} openHero={(h) => (setHeroPick(h), setView('hero'))} openMatch={(m) => (setMatchPick(m), setView('match'))} />}
       {list.length > 0 && ready && view === 'hero' && (
         <>
           <HeroPicks assets={assets} heroes={heroes} heroId={heroId} onPick={setHeroPick} />
@@ -161,7 +165,7 @@ export function Coaching({ assets, filters, player, setPlayer }: { assets: Asset
 
 // ---------- views ----------
 
-function Overall({ assets, games, bench, versusLabel, peerF, openHero, openMatch }: { assets: Assets; games: CGame[]; bench: Bench; versusLabel: string; peerF: Filters; openHero: (h: number) => void; openMatch: (m: number) => void }) {
+function Overall({ assets, accountId, games, bench, versusLabel, peerF, openHero, openMatch }: { assets: Assets; accountId: number; games: CGame[]; bench: Bench; versusLabel: string; peerF: Filters; openHero: (h: number) => void; openMatch: (m: number) => void }) {
   const compared = games.filter((g) => bench(g.hero))
   const rates = spanRates(compared, bench)
   const totals = totalsAt(compared, bench)
@@ -199,6 +203,9 @@ function Overall({ assets, games, bench, versusLabel, peerF, openHero, openMatch
       </Section>
       <Section title="Item timings" how={`When you buy your usual items vs ${versusLabel}. Latest first.`}>
         {timings.data ? <Timings assets={assets} rows={timings.data.slice(0, 12)} versusLabel={versusLabel} showHero /> : <p className="muted small">Loading item timings…</p>}
+      </Section>
+      <Section title="How you die" how="Your last 10 games, death by death: who was near you, who killed you and whether they were ahead.">
+        <DeathPatterns assets={assets} accountId={accountId} games={games.slice(0, 10)} />
       </Section>
       <Section title="Heroes" how="Click a hero for its own breakdown.">
         <HeroTable assets={assets} games={games} bench={bench} versusLabel={versusLabel} onPick={openHero} />
@@ -261,7 +268,13 @@ function MatchView({ assets, accountId, matchId, bench, versusLabel, peerF }: { 
   const mate = f.players.filter((p) => p.team === f.team && p.lane === f.lane && p.slot !== f.slot && f.lane)
   const last = g.snaps[g.snaps.length - 1]
   const heroOf = (slot: number) => assets.heroById.get(f.players.find((p) => p.slot === slot)?.hero ?? 0)
-  const findings = b ? [...matchFindings(f, bench, versusLabel), ...sourceFindings(spanRates([g], bench, SOURCE_KEYS), versusLabel, 1)] : []
+  const review = f.deaths ?? []
+  const lead = teamLead(f)
+  const findings = [
+    ...(b ? [...matchFindings(f, bench, versusLabel), ...sourceFindings(spanRates([g], bench, SOURCE_KEYS), versusLabel, 1)] : []),
+    ...deathReviewFindings(review, 1),
+    ...leadFindings(f),
+  ]
   // lane vs lane opponents at 3/6/9/12 min
   const laneRows = [180, 360, 540, 720].filter((t) => g.snaps.some((s) => s.t === t))
   const avgOpp = (t: number, k: keyof Snap) => {
@@ -270,7 +283,7 @@ function MatchView({ assets, accountId, matchId, bench, versusLabel, peerF }: { 
   }
   const dmgRows = f.players
     .filter((p) => p.team !== f.team)
-    .map((p) => ({ p, dealt: f.dealt.get(p.slot) ?? 0, taken: f.taken.get(p.slot) ?? 0 }))
+    .map((p) => ({ p, dealt: f.dealt?.[p.slot] ?? 0, taken: f.taken?.[p.slot] ?? 0 }))
     .sort((a, b) => b.dealt + b.taken - (a.dealt + a.taken))
   const dmgMax = Math.max(1, ...dmgRows.map((r) => Math.max(r.dealt, r.taken)))
   const myTeam = f.players.filter((p) => p.team === f.team).sort((a, b) => b.souls - a.souls)
@@ -294,7 +307,7 @@ function MatchView({ assets, accountId, matchId, bench, versusLabel, peerF }: { 
         </div>
       </div>
       {!b && <p className="muted small">Not enough {versusLabel} on {hero?.name} to compare this match.</p>}
-      {b && <Highlights findings={findings} versusLabel={versusLabel} games={1} />}
+      <Highlights findings={findings} versusLabel={versusLabel} games={1} />
       <LineChart title="Souls through the game" series={series} />
       {b && (
         <>
@@ -360,7 +373,8 @@ function MatchView({ assets, accountId, matchId, bench, versusLabel, peerF }: { 
       ) : (
         <>
           <p className="small">
-            {g.deaths.length} deaths, {clock(g.deaths.reduce((a, d) => a + d.dur, 0))} spent dead ({Math.round((g.deaths.reduce((a, d) => a + d.dur, 0) / g.dur) * 100)}% of the game).
+            {g.deaths.length} deaths, {clock(g.deaths.reduce((a, d) => a + d.dur, 0))} spent dead ({Math.round((g.deaths.reduce((a, d) => a + d.dur, 0) / g.dur) * 100)}% of the game)
+            {review.length > 0 && <>: {(['alone', 'outnumbered', 'even'] as const).map((k) => `${review.filter((d) => d.kind === k).length} ${DEATH_KIND[k].toLowerCase()}`).join(', ')}</>}.
           </p>
           <div className="tablewrap">
             <table className="items">
@@ -368,6 +382,8 @@ function MatchView({ assets, accountId, matchId, bench, versusLabel, peerF }: { 
                 <tr>
                   <th>Time</th>
                   <th>Killed by</th>
+                  <th>What happened</th>
+                  <th>Killer's souls</th>
                   <th>Time to kill</th>
                   <th>Dead for</th>
                 </tr>
@@ -375,6 +391,7 @@ function MatchView({ assets, accountId, matchId, bench, versusLabel, peerF }: { 
               <tbody>
                 {g.deaths.map((d, i) => {
                   const k = heroOf(d.killer)
+                  const r = review[i]
                   return (
                     <tr key={i}>
                       <td>{clock(d.t)}</td>
@@ -382,7 +399,20 @@ function MatchView({ assets, accountId, matchId, bench, versusLabel, peerF }: { 
                         {k?.icon && <img src={k.icon} alt="" />}
                         {k?.name ?? 'Creeps or objective'}
                       </td>
-                      <td className={d.ttk < 3 ? 'bad' : ''}>{d.ttk.toFixed(1)} s</td>
+                      <td className={r?.kind === 'alone' || r?.kind === 'outnumbered' ? 'bad' : ''}>
+                        {r && r.kind !== 'unknown' ? (
+                          <>
+                            {DEATH_KIND[r.kind]}{' '}
+                            <small className="muted">
+                              (you{r.allies ? ` + ${r.allies}` : ' alone'} vs {r.enemies})
+                            </small>
+                          </>
+                        ) : (
+                          <span className="muted">–</span>
+                        )}
+                      </td>
+                      <td className={r && r.soulsBehind >= 3000 ? 'bad' : r && r.soulsBehind <= -3000 ? 'good' : ''}>{r && k ? `${r.soulsBehind >= 0 ? '+' : '−'}${compact(Math.abs(r.soulsBehind))}` : '–'}</td>
+                      <td className={d.ttk > 0 && d.ttk < 3 ? 'bad' : ''}>{d.ttk > 0 ? `${d.ttk.toFixed(1)} s` : '–'}</td>
                       <td>{d.dur} s</td>
                     </tr>
                   )
@@ -390,7 +420,9 @@ function MatchView({ assets, accountId, matchId, bench, versusLabel, peerF }: { 
               </tbody>
             </table>
           </div>
-          <p className="muted small">Time to kill: from the first hit to the death. Under 3 seconds (red) usually means you were caught out or burst.</p>
+          <p className="muted small">
+            What happened: who was alive within reach 2 seconds before you died (you and your teammates vs enemies). Outnumbered: two or more extra enemies. Killer's souls: how many more (+) or fewer souls your killer had than you. Time to kill: from the first hit to the death; under 3 seconds (red) usually means you were caught out or burst.
+          </p>
         </>
       )}
 
@@ -498,12 +530,85 @@ function MatchView({ assets, accountId, matchId, bench, versusLabel, peerF }: { 
         ))}
       </div>
 
+      {lead.length > 2 && (
+        <>
+          <h3>Team souls lead</h3>
+          <div className="objline">
+            {lead.map((x) => (
+              <span key={x.t} className={x.lead >= 1000 ? 'obj took' : x.lead <= -1000 ? 'obj lost' : 'obj'}>
+                <b>{mins(x.t)} min</b> {x.lead >= 0 ? '+' : '−'}
+                {compact(Math.abs(x.lead))}
+              </span>
+            ))}
+          </div>
+          <p className="muted small">Your team's souls minus the enemy team's. Green: your team ahead by 1,000+. Red: behind.</p>
+        </>
+      )}
+
       <Objectives f={f} />
       {f.buffs.length > 0 && (
         <p className="small muted">
           Power-ups picked up: {f.buffs.reduce((a, x) => a + x.times.length, 0)} (first at {clock(Math.min(...f.buffs.flatMap((x) => x.times)))}).
         </p>
       )}
+    </>
+  )
+}
+
+/** Deaths over several games, from the full match data (loaded on request: about 1 MB a game). */
+function DeathPatterns({ assets, accountId, games }: { assets: Assets; accountId: number; games: CGame[] }) {
+  const [go, setGo] = useState(false)
+  const data = useLoad(async () => (go ? (await Promise.all(games.map((g) => fullMatch(g.id, accountId, assets).catch(() => null)))).filter((x): x is FullMatch => !!x) : null), [go, games.map((g) => g.id).join(',')])
+  if (!go)
+    return (
+      <button className="btn" onClick={() => setGo(true)}>
+        Review my deaths in the last {games.length} games
+      </button>
+    )
+  if (data.error) return <p className="error small">{data.error}</p>
+  if (!data.data) return <p className="muted small">Loading {games.length} matches…</p>
+  const all = data.data.flatMap((f) => f.deaths ?? []).filter((d) => d.kind !== 'unknown')
+  if (!all.length) return <p className="muted small">No deaths found in these games.</p>
+  const kinds = (['alone', 'outnumbered', 'even'] as const).map((k) => ({ k, n: all.filter((d) => d.kind === k).length }))
+  const killers = [...all.reduce((m, d) => m.set(d.killerHero, (m.get(d.killerHero) ?? 0) + 1), new Map<number, number>())]
+    .filter(([h]) => h)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+  const early = all.filter((d) => d.t < 600).length
+  const ahead = all.filter((d) => d.soulsBehind >= 3000).length
+  return (
+    <>
+      <div className="cards">
+        {kinds.map(({ k, n }) => (
+          <div key={k} className="card">
+            <div className="muted small">{DEATH_KIND[k]}</div>
+            <div className={`big ${k === 'even' ? '' : 'bad'}`}>{Math.round((n / all.length) * 100)}%</div>
+            <div className="small">{n} of {all.length} deaths</div>
+          </div>
+        ))}
+        <div className="card">
+          <div className="muted small">Killer 3,000+ souls ahead</div>
+          <div className="big">{Math.round((ahead / all.length) * 100)}%</div>
+        </div>
+        <div className="card">
+          <div className="muted small">Deaths before 10 min</div>
+          <div className="big">{(early / data.data.length).toFixed(1)}</div>
+          <div className="small">a game</div>
+        </div>
+      </div>
+      {killers.length > 0 && (
+        <p className="small">
+          Killed most by:{' '}
+          {killers.map(([h, n], i) => (
+            <span key={h}>
+              {i ? ', ' : ''}
+              <b>{assets.heroById.get(h)?.name}</b> {n}
+            </span>
+          ))}
+        </p>
+      )}
+      <FindingList list={deathReviewFindings(all, data.data.length)} />
+      <p className="muted small">Caught alone: no teammate alive within reach 2 seconds before dying. Outnumbered: two or more extra enemies (you and your teammates vs them).</p>
     </>
   )
 }
