@@ -2948,3 +2948,27 @@ span.itemicon {
 .squad td .mini { margin-right: 3px; }
 .squadwho { margin-right: 14px; white-space: nowrap; }
 .items.squad td:nth-child(2) { text-align: left; }
+
+/* Coaching */
+.findings { list-style: none; padding: 0; margin: 6px 0 12px; display: grid; gap: 6px; max-width: 900px; }
+.findings li { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--muted); border-radius: 6px; padding: 7px 10px; font-size: 14px; }
+.findings li.good { border-left-color: var(--good); color: var(--text); }
+.findings li.bad { border-left-color: var(--bad); color: var(--text); }
+.findings li small { display: block; margin-top: 2px; }
+table.heat td { text-align: center; white-space: nowrap; }
+table.heat td:first-child { text-align: left; }
+.heropicks { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.heropicks button { display: flex; align-items: center; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; color: var(--text); cursor: pointer; }
+.heropicks button.on { border-color: var(--accent); }
+.heropicks img { width: 24px; height: 24px; border-radius: 4px; }
+.matchhead { display: flex; gap: 10px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+.matchhead img { width: 44px; height: 44px; border-radius: 6px; }
+.twocol { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 900px) { .twocol { grid-template-columns: 1fr; } }
+.objline { display: flex; flex-wrap: wrap; gap: 6px; }
+.obj { font-size: 12px; padding: 3px 8px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
+.obj.took { border-color: var(--good); }
+.obj.lost { border-color: var(--bad); }
+.coaching tr.faded { opacity: 0.6; }
+.coaching tbody tr { cursor: pointer; }
+.srcrow .who img { width: 18px; height: 18px; }

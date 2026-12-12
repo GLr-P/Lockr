@@ -1,7 +1,7 @@
 // Left navigation: logo, the tabs with icons, and a small footer.
 import type { Hero } from './data'
 
-export type Tab = 'helper' | 'heroes' | 'builds' | 'top' | 'me' | 'analysis' | 'upload' | 'patches'
+export type Tab = 'helper' | 'heroes' | 'builds' | 'top' | 'me' | 'analysis' | 'coach' | 'upload' | 'patches'
 
 const icon = (d: string) => (
   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -50,6 +50,13 @@ export const TABS: { id: Tab; label: string; blurb: string; icon: React.ReactNod
     label: 'Analysis',
     blurb: 'How you compare with players at your rank: strengths, weak spots and items.',
     icon: icon('M3 3v18h18M7 15l4-4 3 3 5-6'),
+    group: 'Players',
+  },
+  {
+    id: 'coach',
+    label: 'Coaching',
+    blurb: 'Where in the game you fall behind top players, game by game, hero by hero and overall, and what to work on.',
+    icon: icon('M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4'),
     group: 'Players',
   },
   {

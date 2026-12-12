@@ -1,0 +1,1005 @@
+// Coaching tab: what to work on, from the player's recent games compared minute by minute with a chosen rank on the same
+// hero. Three views: Overall (every game), Hero (one hero) and Match (one game, with everyone in it).
+import { useMemo, useState } from 'react'
+import { Seg, useLoad } from './BuildExplorer'
+import {
+  aim,
+  benchmark,
+  buyTimes,
+  COUNTS,
+  creepShare,
+  deathFindings,
+  fullMatch,
+  goodness,
+  heroCounts,
+  itemTimings,
+  matchFindings,
+  METRICS,
+  mins,
+  objectiveName,
+  ratio,
+  recentGames,
+  shownSpans,
+  soulGap,
+  span,
+  spanRates,
+  STAMPS,
+  startFindings,
+  timingFindings,
+  totalsAt,
+  type Bench,
+  type CGame,
+  type Cell,
+  type Finding,
+  type FullMatch,
+  type ItemTiming,
+  type Snap,
+} from './coach'
+import type { Assets, Filters } from './data'
+import { meId, playerRank, savedPlayers } from './me'
+import { clock, compact as compactRaw, pct } from './stats'
+import { RankBadge } from './TopPlayers'
+
+const compact = (v: number) => (Math.abs(v) >= 1000 ? compactRaw(v) : String(Math.round(v)))
+const signed = (x: number) => `${x >= 0 ? '+' : '−'}${Math.round(Math.abs(x) * 100)}%`
+const YOU = '#b8892f'
+const AVG = '#5a9fd6'
+const OPP = '#8f887c'
+
+type Versus = 'top' | 'asc' | 'rank' | 'all'
+type View = 'overall' | 'hero' | 'match'
+
+function versusFilters(filters: Filters, v: Versus, tier: number): Filters {
+  const base: Filters = { ...filters, window: '30d', minTier: 0, maxTier: 11 }
+  if (v === 'top') return { ...base, minTier: 11 }
+  if (v === 'asc') return { ...base, minTier: 10 }
+  if (v === 'rank' && tier > 0) return { ...base, minTier: tier, maxTier: tier }
+  return base
+}
+
+export function Coaching({ assets, filters, player, setPlayer }: { assets: Assets; filters: Filters; player: number; setPlayer: (id: number) => void }) {
+  const players = savedPlayers()
+  const id = player || meId() || players[0]?.accountId || 0
+  const [versus, setVersus] = useState<Versus>('top')
+  const [limit, setLimit] = useState(60)
+  const [view, setView] = useState<View>('overall')
+  const [heroPick, setHeroPick] = useState(0)
+  const [matchPick, setMatchPick] = useState(0)
+
+  const rank = useLoad(() => (id ? playerRank(id).catch(() => null) : Promise.resolve(null)), [id])
+  const tier = rank.data?.rank ?? 0
+  const peerF = useMemo(() => versusFilters(filters, versus, tier), [filters, versus, tier])
+  const rankName = (t: number) => assets.ranks.find((r) => r.tier === t)?.name ?? ''
+  const versusLabel = versus === 'top' ? `${rankName(11) || 'top rank'} players` : versus === 'asc' ? `${rankName(10)}+ players` : peerF.minTier === 0 ? 'all players' : `${rankName(peerF.minTier)} players`
+
+  const games = useLoad(() => (id ? recentGames(id, limit, filters, assets) : Promise.resolve([])), [id, limit, filters.mode])
+  const heroes = useMemo(() => heroCounts(games.data ?? []), [games.data])
+  const heroId = heroes.some((h) => h.hero === heroPick) ? heroPick : (heroes[0]?.hero ?? 0)
+  const matchId = (games.data ?? []).some((g) => g.id === matchPick) ? matchPick : (games.data?.[0]?.id ?? 0)
+  const matchHero = games.data?.find((g) => g.id === matchId)?.hero ?? 0
+
+  // benchmark curves for every hero with 2+ games (and the open match's hero)
+  const needed = useMemo(() => [...new Set([...heroes.filter((h) => h.games >= 2).map((h) => h.hero), heroId, matchHero].filter(Boolean))].sort((a, b) => a - b), [heroes, heroId, matchHero])
+  const curves = useLoad(async () => new Map(await Promise.all(needed.map(async (h) => [h, await benchmark(h, peerF, assets)] as const))), [needed.join(','), peerF])
+  const bench: Bench = (h) => {
+    const c = curves.data?.get(h)
+    return c && c.size >= 3 ? c : undefined
+  }
+
+  if (!players.length)
+    return (
+      <p className="muted">
+        Add yourself in <a href="#tab=me">Me &amp; friends</a> first, then come back for coaching.
+      </p>
+    )
+
+  const list = games.data ?? []
+  const ready = !!curves.data
+  return (
+    <section className="analysis coaching">
+      <div className="toolbar">
+        <label>
+          Player
+          <select value={id} onChange={(e) => setPlayer(Number(e.target.value))}>
+            {players.map((p) => (
+              <option key={p.accountId} value={p.accountId}>
+                {p.name}
+                {p.accountId === meId() ? ' (me)' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Compare with
+          <Seg
+            value={versus}
+            onChange={setVersus}
+            options={[
+              ['top', rankName(11) || 'Top rank'],
+              ['asc', `${rankName(10)}+`],
+              ['rank', 'My rank'],
+              ['all', 'Everyone'],
+            ]}
+          />
+        </label>
+        <label>
+          Games
+          <Seg
+            value={limit}
+            onChange={setLimit}
+            options={[
+              [30, 'Last 30'],
+              [60, 'Last 60'],
+              [100, 'Last 100'],
+            ]}
+          />
+        </label>
+        {rank.data && rank.data.rank > 0 && <RankBadge assets={assets} tier={rank.data.rank} subrank={rank.data.subrank} />}
+      </div>
+      <div className="toolbar">
+        <Seg
+          value={view}
+          onChange={setView}
+          options={[
+            ['overall', 'Overall'],
+            ['hero', 'By hero'],
+            ['match', 'One match'],
+          ]}
+        />
+      </div>
+      <p className="muted small">
+        Your last {limit} uploaded games, compared with {versusLabel} on the same hero (last 30 days), every 3 minutes up to 15 and every 5 after.
+        {versus === 'rank' && tier <= 0 && rank.data !== undefined && ' Rank unknown, so comparing with everyone.'}
+      </p>
+
+      {games.error && <p className="error">Couldn't load your games: {games.error}</p>}
+      {curves.error && <p className="error">Couldn't load the comparison: {curves.error}</p>}
+      {!games.data && !games.error && <p className="muted">Loading your games…</p>}
+      {games.data && !list.length && <p className="muted">No uploaded games with timelines yet. Upload your matches in the Upload tab.</p>}
+      {list.length > 0 && !ready && !curves.error && <p className="muted">Loading {versusLabel}…</p>}
+
+      {list.length > 0 && ready && view === 'overall' && <Overall assets={assets} games={list} bench={bench} versusLabel={versusLabel} peerF={peerF} openHero={(h) => (setHeroPick(h), setView('hero'))} openMatch={(m) => (setMatchPick(m), setView('match'))} />}
+      {list.length > 0 && ready && view === 'hero' && (
+        <>
+          <HeroPicks assets={assets} heroes={heroes} heroId={heroId} onPick={setHeroPick} />
+          <HeroView key={heroId} assets={assets} heroId={heroId} games={list.filter((g) => g.hero === heroId)} bench={bench} versusLabel={versusLabel} peerF={peerF} openMatch={(m) => (setMatchPick(m), setView('match'))} />
+        </>
+      )}
+      {list.length > 0 && ready && view === 'match' && (
+        <>
+          <MatchView key={matchId} assets={assets} accountId={id} matchId={matchId} bench={bench} versusLabel={versusLabel} peerF={peerF} />
+          <h3>Pick a match</h3>
+          <GameList assets={assets} games={list} bench={bench} versusLabel={versusLabel} current={matchId} onPick={setMatchPick} />
+        </>
+      )}
+    </section>
+  )
+}
+
+// ---------- views ----------
+
+function Overall({ assets, games, bench, versusLabel, peerF, openHero, openMatch }: { assets: Assets; games: CGame[]; bench: Bench; versusLabel: string; peerF: Filters; openHero: (h: number) => void; openMatch: (m: number) => void }) {
+  const compared = games.filter((g) => bench(g.hero))
+  const rates = spanRates(compared, bench)
+  const totals = totalsAt(compared, bench)
+  const findings = [...startFindings(compared, bench, versusLabel), ...timingFindings(rates, totals, versusLabel, Math.max(3, Math.ceil(compared.length * 0.15))), ...deathFindings(compared, bench, versusLabel)]
+  const heroes = heroCounts(games)
+  // item timings for heroes with 3+ games
+  const timingHeroes = heroes.filter((h) => h.games >= 3).map((h) => h.hero)
+  const timings = useLoad(
+    async () =>
+      (
+        await Promise.all(
+          timingHeroes.map(async (h) => itemTimings(games.filter((g) => g.hero === h), await buyTimes(h, peerF, assets)).map((t) => ({ ...t, hero: h }))),
+        )
+      )
+        .flat()
+        .sort((a, b) => (b.you - b.peer) * Math.sqrt(b.games) - (a.you - a.peer) * Math.sqrt(a.games)),
+    [timingHeroes.join(','), peerF],
+  )
+  return (
+    <>
+      <Summary games={games} />
+      <p className="muted small">
+        {compared.length} of {games.length} games compared (heroes you played only once, or with too few {versusLabel}, are left out).
+      </p>
+      <Findings title="What to work on" findings={findings} />
+      <h3>When in the game you fall behind or pull ahead</h3>
+      <SpanTable rates={rates} minGames={3} versusLabel={versusLabel} />
+      <TotalChart totals={totals} versusLabel={versusLabel} />
+      <h3>Heroes</h3>
+      <HeroTable assets={assets} games={games} bench={bench} versusLabel={versusLabel} onPick={openHero} />
+      <h3>Item timings</h3>
+      {timings.data ? <Timings assets={assets} rows={timings.data.slice(0, 12)} versusLabel={versusLabel} showHero /> : <p className="muted small">Loading item timings…</p>}
+      <h3>Recent games</h3>
+      <GameList assets={assets} games={games} bench={bench} versusLabel={versusLabel} onPick={openMatch} />
+    </>
+  )
+}
+
+function HeroView({ assets, heroId, games, bench, versusLabel, peerF, openMatch }: { assets: Assets; heroId: number; games: CGame[]; bench: Bench; versusLabel: string; peerF: Filters; openMatch: (m: number) => void }) {
+  const b = bench(heroId)
+  const rates = spanRates(games, bench)
+  const totals = totalsAt(games, bench, [...METRICS.map((m) => m.key), 'lane', 'jungle', 'fromKills', 'fromObj', 'lost'])
+  const peer = useLoad(() => buyTimes(heroId, peerF, assets), [heroId, peerF])
+  const name = assets.heroById.get(heroId)?.name ?? ''
+  if (!b) return <p className="muted">Not enough {versusLabel} on {name} in the last 30 days to compare.</p>
+  const minGames = games.length >= 3 ? 2 : 1
+  const findings = [...startFindings(games, bench, versusLabel), ...timingFindings(rates, totals, versusLabel, Math.max(minGames, Math.ceil(games.length * 0.15))), ...deathFindings(games, bench, versusLabel)]
+  return (
+    <>
+      <Summary games={games} />
+      {games.length < 3 && <p className="muted small">Only {games.length} game{games.length === 1 ? '' : 's'} on {name}: read these as hints, not facts.</p>}
+      <Findings title={`What to work on with ${name}`} findings={findings} />
+      <h3>When in the game you fall behind or pull ahead</h3>
+      <SpanTable rates={rates} minGames={minGames} versusLabel={versusLabel} />
+      <TotalChart totals={totals} versusLabel={versusLabel} />
+      <Sources totals={totals} versusLabel={versusLabel} />
+      <h3>Item timings on {name}</h3>
+      {peer.data ? <Timings assets={assets} rows={itemTimings(games, peer.data, 0.25)} versusLabel={versusLabel} /> : <p className="muted small">Loading…</p>}
+      <h3>Games on {name}</h3>
+      <GameList assets={assets} games={games} bench={bench} versusLabel={versusLabel} onPick={openMatch} />
+    </>
+  )
+}
+
+function MatchView({ assets, accountId, matchId, bench, versusLabel, peerF }: { assets: Assets; accountId: number; matchId: number; bench: Bench; versusLabel: string; peerF: Filters }) {
+  const m = useLoad(() => fullMatch(matchId, accountId, assets), [matchId, accountId])
+  const heroId = m.data?.game.hero ?? 0
+  const peer = useLoad(() => (heroId ? buyTimes(heroId, peerF, assets) : Promise.resolve(new Map())), [heroId, peerF])
+  if (m.error) return <p className="error">Couldn't load the match: {m.error}</p>
+  if (!m.data) return m.data === null && !m.error ? <p className="muted">Loading the match…</p> : <p className="muted">Loading the match…</p>
+  const f = m.data
+  const g = f.game
+  const hero = assets.heroById.get(g.hero)
+  const b = bench(g.hero)
+  const rates = spanRates([g], bench)
+  const opp = f.players.filter((p) => p.team !== f.team && p.lane === f.lane && f.lane)
+  const mate = f.players.filter((p) => p.team === f.team && p.lane === f.lane && p.slot !== f.slot && f.lane)
+  const last = g.snaps[g.snaps.length - 1]
+  const heroOf = (slot: number) => assets.heroById.get(f.players.find((p) => p.slot === slot)?.hero ?? 0)
+  const findings = matchFindings(f, bench, versusLabel)
+  // lane vs lane opponents at 3/6/9/12 min
+  const laneRows = [180, 360, 540, 720].filter((t) => g.snaps.some((s) => s.t === t))
+  const avgOpp = (t: number, k: keyof Snap) => {
+    const xs = opp.map((p) => p.snaps.find((s) => s.t === t)?.[k] as number | undefined).filter((x): x is number => x != null)
+    return xs.length ? xs.reduce((a, x) => a + x, 0) / xs.length : NaN
+  }
+  const dmgRows = f.players
+    .filter((p) => p.team !== f.team)
+    .map((p) => ({ p, dealt: f.dealt.get(p.slot) ?? 0, taken: f.taken.get(p.slot) ?? 0 }))
+    .sort((a, b) => b.dealt + b.taken - (a.dealt + a.taken))
+  const dmgMax = Math.max(1, ...dmgRows.map((r) => Math.max(r.dealt, r.taken)))
+  const myTeam = f.players.filter((p) => p.team === f.team).sort((a, b) => b.souls - a.souls)
+  const theirTeam = f.players.filter((p) => p.team !== f.team).sort((a, b) => b.souls - a.souls)
+  const soulPlace = [...f.players].sort((a, b) => b.souls - a.souls).findIndex((p) => p.slot === f.slot) + 1
+  const series: Series[] = [{ label: 'You', color: YOU, pts: g.snaps.map((s) => ({ t: s.t, v: s.souls })) }]
+  if (b) series.push({ label: versusLabel.replace(' players', ''), color: AVG, pts: [...b.values()].filter((s) => s.t <= g.dur + 60).map((s) => ({ t: s.t, v: s.souls })) })
+  if (opp.length) {
+    const ts = g.snaps.map((s) => s.t)
+    series.push({ label: 'Lane enemy', color: OPP, dash: true, pts: ts.map((t) => ({ t, v: avgOpp(t, 'souls') })).filter((p) => !isNaN(p.v)) })
+  }
+  return (
+    <>
+      <div className="matchhead">
+        {hero?.icon && <img src={hero.icon} alt="" />}
+        <div>
+          <b className={g.win ? 'good' : 'bad'}>{g.win ? 'Win' : 'Loss'}</b> on {hero?.name} · {clock(g.dur)} · {new Date(g.start * 1000).toLocaleString()} · {g.ranked ? 'ranked' : 'unranked'}
+          <div className="small muted">
+            {last?.kills}/{last?.deaths}/{last?.assists} · {compact(last?.souls ?? 0)} souls ({soulPlace} of {f.players.length} in the game) · {last?.lh} last hits · match {g.id}
+          </div>
+        </div>
+      </div>
+      {!b && <p className="muted small">Not enough {versusLabel} on {hero?.name} to compare this match.</p>}
+      {b && <Findings title="Biggest moments" findings={findings} />}
+      <LineChart title="Souls through the game" series={series} />
+      {b && (
+        <>
+          <h3>Minute by minute vs {versusLabel}</h3>
+          <SpanTable rates={rates} minGames={1} versusLabel={versusLabel} single />
+        </>
+      )}
+
+      {opp.length > 0 && (
+        <>
+          <h3>Lane</h3>
+          <p className="small muted">
+            Against{' '}
+            {opp.map((p) => assets.heroById.get(p.hero)?.name).join(' and ')}
+            {mate.length > 0 && <>, with {mate.map((p) => assets.heroById.get(p.hero)?.name).join(' and ')}</>}. Each cell: you, then the lane enemies’ average in grey.
+          </p>
+          <div className="tablewrap">
+            <table className="items compare">
+              <thead>
+                <tr>
+                  <th>At</th>
+                  <th>Souls</th>
+                  <th>Last hits</th>
+                  <th>Denies</th>
+                  <th>Kills</th>
+                  <th>Deaths</th>
+                  <th>Hero damage</th>
+                </tr>
+              </thead>
+              <tbody>
+                {laneRows.map((t) => {
+                  const s = g.snaps.find((x) => x.t === t)!
+                  return (
+                    <tr key={t}>
+                      <td>{mins(t)} min</td>
+                      <Pair a={s.souls} b={avgOpp(t, 'souls')} big />
+                      <Pair a={s.lh} b={avgOpp(t, 'lh')} />
+                      <Pair a={s.denies} b={avgOpp(t, 'denies')} />
+                      <Pair a={s.kills} b={avgOpp(t, 'kills')} />
+                      <Pair a={s.deaths} b={avgOpp(t, 'deaths')} low />
+                      <Pair a={s.dmg} b={avgOpp(t, 'dmg')} big />
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+          {(() => {
+            const s = g.snaps.find((x) => x.t === 540)
+            return s?.possible ? (
+              <p className="small">
+                You last-hit <b>{pct(s.lh / s.possible, 0)}</b> of the creeps in reach by 9 minutes ({s.lh} of {s.possible}).
+              </p>
+            ) : null
+          })()}
+        </>
+      )}
+
+      <h3>Deaths</h3>
+      {g.deaths.length === 0 ? (
+        <p className="small good">No deaths this game.</p>
+      ) : (
+        <>
+          <p className="small">
+            {g.deaths.length} deaths, {clock(g.deaths.reduce((a, d) => a + d.dur, 0))} spent dead ({Math.round((g.deaths.reduce((a, d) => a + d.dur, 0) / g.dur) * 100)}% of the game).
+          </p>
+          <div className="tablewrap">
+            <table className="items">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Killed by</th>
+                  <th>Time to kill</th>
+                  <th>Dead for</th>
+                </tr>
+              </thead>
+              <tbody>
+                {g.deaths.map((d, i) => {
+                  const k = heroOf(d.killer)
+                  return (
+                    <tr key={i}>
+                      <td>{clock(d.t)}</td>
+                      <td className="who">
+                        {k?.icon && <img src={k.icon} alt="" />}
+                        {k?.name ?? 'Creeps or objective'}
+                      </td>
+                      <td className={d.ttk < 3 ? 'bad' : ''}>{d.ttk.toFixed(1)} s</td>
+                      <td>{d.dur} s</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="muted small">Time to kill: from the first hit to the death. Under 3 seconds (red) usually means you were caught out or burst.</p>
+        </>
+      )}
+
+      <h3>Items, in buy order</h3>
+      {peer.data ? (
+        <div className="tablewrap">
+          <table className="items">
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th>You bought at</th>
+                <th>{versusLabel} on average</th>
+                <th>Difference</th>
+                <th>Sold</th>
+              </tr>
+            </thead>
+            <tbody>
+              {g.buys.map((x, i) => {
+                const it = assets.itemById.get(x.id)
+                const p = peer.data!.get(x.id)
+                const d = p ? x.t - p.t : 0
+                return (
+                  <tr key={i}>
+                    <td className="who">
+                      {it?.icon && <img src={it.icon} alt="" />}
+                      {it?.name}
+                    </td>
+                    <td>{clock(x.t)}</td>
+                    <td className="muted">{p ? clock(p.t) : '–'}</td>
+                    <td className={!p ? '' : d > 120 ? 'bad' : d < -120 ? 'good' : ''}>{p ? `${d >= 0 ? '+' : '−'}${clock(Math.abs(d))}` : '–'}</td>
+                    <td className="muted">{x.sold ? clock(x.sold) : ''}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="muted small">Loading…</p>
+      )}
+
+      <h3>Damage with each enemy</h3>
+      <div className="bars srcbars">
+        {dmgRows.map(({ p, dealt, taken }) => {
+          const h = assets.heroById.get(p.hero)
+          return (
+            <div key={p.slot} className="srcrow" title={`${h?.name}: you dealt ${Math.round(dealt)}, took ${Math.round(taken)}`}>
+              <span className="barlabel who">
+                {h?.icon && <img src={h.icon} alt="" />}
+                {h?.name}
+              </span>
+              <span className="srcpair">
+                <span className="bartrack">
+                  <span className="barfill" style={{ width: `${(dealt / dmgMax) * 100}%`, background: YOU }} />
+                </span>
+                <span className="bartrack">
+                  <span className="barfill" style={{ width: `${(taken / dmgMax) * 100}%`, background: 'var(--bad)' }} />
+                </span>
+              </span>
+              <span className="srcnums">
+                <b>{compact(dealt)}</b>
+                <small className="muted">{compact(taken)}</small>
+              </span>
+            </div>
+          )
+        })}
+      </div>
+      <p className="muted small">
+        <span className="swatch" style={{ background: YOU }} /> damage you dealt <span className="swatch" style={{ background: 'var(--bad)' }} /> damage you took from them
+      </p>
+
+      <h3>Scoreboard</h3>
+      <div className="twocol">
+        {[myTeam, theirTeam].map((team, ti) => (
+          <div key={ti} className="tablewrap">
+            <table className="items">
+              <thead>
+                <tr>
+                  <th>{ti ? 'Enemy team' : 'Your team'}</th>
+                  <th>K/D/A</th>
+                  <th>Souls</th>
+                  <th>Last hits</th>
+                </tr>
+              </thead>
+              <tbody>
+                {team.map((p) => {
+                  const h = assets.heroById.get(p.hero)
+                  return (
+                    <tr key={p.slot} className={p.slot === f.slot ? 'on' : ''}>
+                      <td className="who">
+                        {h?.icon && <img src={h.icon} alt="" />}
+                        {h?.name}
+                      </td>
+                      <td>
+                        {p.k}/{p.d}/{p.a}
+                      </td>
+                      <td>{compact(p.souls)}</td>
+                      <td>{p.lh}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        ))}
+      </div>
+
+      <Objectives f={f} />
+      {f.buffs.length > 0 && (
+        <p className="small muted">
+          Power-ups picked up: {f.buffs.reduce((a, x) => a + x.times.length, 0)} (first at {clock(Math.min(...f.buffs.flatMap((x) => x.times)))}).
+        </p>
+      )}
+    </>
+  )
+}
+
+function Objectives({ f }: { f: FullMatch }) {
+  if (!f.objectives.length) return null
+  return (
+    <>
+      <h3>Objectives</h3>
+      <div className="objline">
+        {f.objectives.map((o, i) => (
+          <span key={i} className={o.team === f.team ? 'obj lost' : 'obj took'} title={`${o.team === f.team ? 'Your team lost' : 'Your team took'} a ${objectiveName(o.id)} at ${clock(o.t)}`}>
+            <b>{clock(o.t)}</b> {o.team === f.team ? 'lost' : 'took'} {objectiveName(o.id)}
+          </span>
+        ))}
+      </div>
+    </>
+  )
+}
+
+// ---------- pieces ----------
+
+function Summary({ games }: { games: CGame[] }) {
+  const wins = games.filter((g) => g.win).length
+  const a = aim(games)
+  const cs = creepShare(games)
+  const last = games.map((g) => g.snaps[g.snaps.length - 1]).filter(Boolean)
+  const perMin = last.reduce((x, s) => x + s.souls, 0) / Math.max(1, games.reduce((x, g) => x + g.dur, 0) / 60)
+  return (
+    <div className="cards">
+      <div className="card">
+        <div className="muted small">Games</div>
+        <div className="big">{games.length}</div>
+        <div className="small">{pct(wins / Math.max(1, games.length), 0)} won</div>
+      </div>
+      <div className="card">
+        <div className="muted small">Souls per minute</div>
+        <div className="big">{Math.round(perMin)}</div>
+      </div>
+      {a && (
+        <div className="card">
+          <div className="muted small">Accuracy</div>
+          <div className="big">{pct(a.acc, 0)}</div>
+          <div className="small">{pct(a.head, 0)} of hero hits are headshots</div>
+        </div>
+      )}
+      {cs != null && (
+        <div className="card">
+          <div className="muted small">Lane creeps last-hit by 9 min</div>
+          <div className="big">{pct(cs, 0)}</div>
+          <div className="small">of the ones in reach</div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Findings({ title, findings }: { title: string; findings: Finding[] }) {
+  if (!findings.length) return null
+  const bad = findings.filter((f) => f.tone === 'bad')
+  const info = findings.filter((f) => f.tone === 'info')
+  const good = findings.filter((f) => f.tone === 'good')
+  return (
+    <>
+      <h3>{title}</h3>
+      <FindingList list={[...bad.slice(0, 8), ...info]} />
+      {good.length > 0 && (
+        <>
+          <h4>Doing well</h4>
+          <FindingList list={good.slice(0, 6)} />
+        </>
+      )}
+    </>
+  )
+}
+
+function FindingList({ list }: { list: Finding[] }) {
+  if (!list.length) return <p className="muted small">Nothing stands out.</p>
+  return (
+    <>
+      <ul className="findings">
+        {list.map((f, i) => (
+          <li key={i} className={f.tone}>
+            <span>{f.text}</span>
+            {f.tip && <small className="muted"> {f.tip}.</small>}
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
+/** Stat rows × time spans; each cell is your per-minute rate vs the benchmark, coloured by how much better or worse. */
+function SpanTable({ rates, minGames, versusLabel, single }: { rates: Record<string, Cell[]>; minGames: number; versusLabel: string; single?: boolean }) {
+  const cols = shownSpans(rates, minGames)
+  if (!cols.length) return <p className="muted small">Not enough games to compare.</p>
+  return (
+    <>
+      <div className="tablewrap">
+        <table className="items heat">
+          <thead>
+            <tr>
+              <th>Per minute</th>
+              {cols.map((i) => (
+                <th key={i}>{span(i)} min</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {METRICS.filter((m) => cols.some((i) => rates[m.key][i].peer >= m.min)).map((m) => (
+              <tr key={m.key}>
+                <td>{m.label}</td>
+                {cols.map((i) => {
+                  const c = rates[m.key][i]
+                  if (single && COUNTS.includes(m.key)) {
+                    // one game: how many in this span vs the benchmark's average count
+                    const len = (STAMPS[i] - (i ? STAMPS[i - 1] : 0)) / 60
+                    const you = Math.round(c.you * len)
+                    const peer = c.peer * len
+                    const d = m.low ? peer - you : you - peer
+                    return (
+                      <td key={i} className={d >= 0.75 ? 'good' : d <= -0.75 ? 'bad' : ''} title={`${m.label} at ${span(i)} min: you ${you}, ${versusLabel} ${peer.toFixed(1)} on average`}>
+                        {you} <small className="muted">{peer.toFixed(1)}</small>
+                      </td>
+                    )
+                  }
+                  if (c.peer < m.min) return <td key={i} className="muted">–</td>
+                  const g = goodness(c, m.low)
+                  const a = Math.min(1, Math.abs(g) / 0.4) * 0.5
+                  const bg = g >= 0 ? `rgba(108,197,108,${a})` : `rgba(224,106,90,${a})`
+                  const f = (v: number) => (v >= 100 ? compact(v) : v.toFixed(v >= 10 ? 0 : 2))
+                  return (
+                    <td key={i} style={{ background: bg }} title={`${m.label} per minute at ${span(i)} min: you ${f(c.you)}, ${versusLabel} ${f(c.peer)} (${c.games} game${c.games === 1 ? '' : 's'})`}>
+                      {signed(ratio(c))}
+                    </td>
+                  )
+                })}
+              </tr>
+            ))}
+            <tr className="muted small">
+              <td>Games</td>
+              {cols.map((i) => (
+                <td key={i}>{rates.souls[i].games}</td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">
+        How much more (green) or less (red) you get per minute in each part of the game than {versusLabel}. For deaths, green means fewer.
+        {single && ` Kills, deaths, assists and denies show how many you had in that span, then ${versusLabel}' average in grey.`} Hover a cell for the numbers.
+      </p>
+    </>
+  )
+}
+
+function TotalChart({ totals, versusLabel }: { totals: Record<string, Cell[]>; versusLabel: string }) {
+  const [key, setKey] = useState<string>('souls')
+  const metric = METRICS.find((m) => m.key === key)!
+  const cells = totals[key]
+  const idx = STAMPS.map((_, i) => i).filter((i) => cells[i].games >= 2 || (cells[i].games >= 1 && cells.every((c) => c.games <= 1)))
+  if (idx.length < 2) return null
+  const series: Series[] = [
+    { label: 'You', color: YOU, pts: [{ t: 0, v: 0 }, ...idx.map((i) => ({ t: STAMPS[i], v: cells[i].you }))] },
+    { label: versusLabel.replace(' players', ''), color: AVG, pts: [{ t: 0, v: 0 }, ...idx.map((i) => ({ t: STAMPS[i], v: cells[i].peer }))] },
+  ]
+  return (
+    <>
+      <div className="toolbar">
+        <Seg value={key} onChange={setKey} options={METRICS.filter((m) => m.key !== 'heal' && m.key !== 'denies').map((m) => [m.key as string, m.label])} />
+      </div>
+      <LineChart title={`${metric.label} so far, average per game`} series={series} />
+    </>
+  )
+}
+
+function Sources({ totals, versusLabel }: { totals: Record<string, Cell[]>; versusLabel: string }) {
+  const i = STAMPS.indexOf(720)
+  if (!totals.lane?.[i]?.games) return null
+  const rows: { k: string; label: string; loss?: boolean }[] = [
+    { k: 'lane', label: 'Lane creeps' },
+    { k: 'jungle', label: 'Jungle camps' },
+    { k: 'fromKills', label: 'Kills' },
+    { k: 'fromObj', label: 'Objectives' },
+    { k: 'lost', label: 'Lost when dying', loss: true },
+  ]
+  const max = Math.max(1, ...rows.map((r) => Math.max(totals[r.k][i].you, totals[r.k][i].peer)))
+  return (
+    <>
+      <h4>Where your souls come from by 12 min</h4>
+      <div className="bars srcbars">
+        {rows.map((r) => {
+          const c = totals[r.k][i]
+          const g = r.loss ? -ratio(c) : ratio(c)
+          return (
+            <div key={r.k} className="srcrow">
+              <span className="barlabel">{r.label}</span>
+              <span className="srcpair">
+                <span className="bartrack">
+                  <span className="barfill" style={{ width: `${(c.you / max) * 100}%`, background: YOU }} />
+                </span>
+                <span className="bartrack">
+                  <span className="barfill" style={{ width: `${(c.peer / max) * 100}%`, background: AVG }} />
+                </span>
+              </span>
+              <span className="srcnums">
+                <b className={c.peer > 100 && g >= 0.15 ? 'good' : c.peer > 100 && g <= -0.15 ? 'bad' : ''}>{compact(c.you)}</b>
+                <small className="muted">{compact(c.peer)}</small>
+              </span>
+            </div>
+          )
+        })}
+      </div>
+      <p className="muted small">
+        <span className="swatch" style={{ background: YOU }} /> you <span className="swatch" style={{ background: AVG }} /> {versusLabel}, from {totals.lane[i].games} games.
+      </p>
+    </>
+  )
+}
+
+function Timings({ assets, rows, versusLabel, showHero }: { assets: Assets; rows: (ItemTiming & { hero?: number })[]; versusLabel: string; showHero?: boolean }) {
+  if (!rows.length) return <p className="muted small">No item you buy often enough to compare yet.</p>
+  return (
+    <>
+      <div className="tablewrap">
+        <table className="items">
+          <thead>
+            <tr>
+              {showHero && <th>Hero</th>}
+              <th>Item</th>
+              <th>You buy it at</th>
+              <th>{versusLabel}</th>
+              <th>Difference</th>
+              <th>Games</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const it = assets.itemById.get(r.id)
+              const h = r.hero ? assets.heroById.get(r.hero) : undefined
+              const d = r.you - r.peer
+              return (
+                <tr key={`${r.hero ?? 0}-${r.id}`}>
+                  {showHero && (
+                    <td className="who">
+                      {h?.icon && <img src={h.icon} alt="" />}
+                      {h?.name}
+                    </td>
+                  )}
+                  <td className="who">
+                    {it?.icon && <img src={it.icon} alt="" />}
+                    {it?.name}
+                  </td>
+                  <td>{clock(r.you)}</td>
+                  <td className="muted">{clock(r.peer)}</td>
+                  <td className={d > 120 ? 'bad' : d < -120 ? 'good' : ''}>
+                    {d >= 0 ? '+' : '−'}
+                    {clock(Math.abs(d))}
+                  </td>
+                  <td>{r.games}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">Items you buy in a good share of your games, latest compared with {versusLabel} first. Two or more minutes late is red: usually a sign of lost farm or a slow route to the item.</p>
+    </>
+  )
+}
+
+function HeroTable({ assets, games, bench, versusLabel, onPick }: { assets: Assets; games: CGame[]; bench: Bench; versusLabel: string; onPick: (h: number) => void }) {
+  const rows = heroCounts(games).map((h) => {
+    const gs = games.filter((g) => g.hero === h.hero)
+    const t = totalsAt(gs, bench, ['souls', 'deaths', 'kills'])
+    const i12 = STAMPS.indexOf(720)
+    const i20 = STAMPS.indexOf(1200)
+    return { ...h, s12: t.souls[i12], s20: t.souls[i20], d12: t.deaths[i12], k20: t.kills[i20] }
+  })
+  const cell = (c: Cell, low?: boolean) => (c.games ? <td className={goodness(c, low) >= 0.1 ? 'good' : goodness(c, low) <= -0.1 ? 'bad' : ''}>{signed(ratio(c))}</td> : <td className="muted">–</td>)
+  return (
+    <>
+      <div className="tablewrap">
+        <table className="items">
+          <thead>
+            <tr>
+              <th>Hero</th>
+              <th>Games</th>
+              <th>Won</th>
+              <th>Souls at 12 min</th>
+              <th>Souls at 20 min</th>
+              <th>Deaths by 12 min</th>
+              <th>Kills by 20 min</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => {
+              const h = assets.heroById.get(r.hero)
+              return (
+                <tr key={r.hero} className={r.games < 3 ? 'faded' : ''} onClick={() => onPick(r.hero)}>
+                  <td className="who">
+                    {h?.icon && <img src={h.icon} alt="" />}
+                    {h?.name}
+                  </td>
+                  <td>{r.games}</td>
+                  <td>{pct(r.wins / r.games, 0)}</td>
+                  {cell(r.s12)}
+                  {cell(r.s20)}
+                  {cell(r.d12, true)}
+                  {cell(r.k20)}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">Each number is you vs {versusLabel} on that hero. Click a hero for its full breakdown.</p>
+    </>
+  )
+}
+
+function HeroPicks({ assets, heroes, heroId, onPick }: { assets: Assets; heroes: { hero: number; games: number }[]; heroId: number; onPick: (h: number) => void }) {
+  return (
+    <div className="heropicks">
+      {heroes.map((h) => {
+        const info = assets.heroById.get(h.hero)
+        return (
+          <button key={h.hero} className={h.hero === heroId ? 'on' : ''} onClick={() => onPick(h.hero)} title={info?.name}>
+            {info?.icon && <img src={info.icon} alt="" />}
+            <span>{info?.name}</span>
+            <small className="muted">{h.games}</small>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function GameList({ assets, games, bench, versusLabel, current, onPick }: { assets: Assets; games: CGame[]; bench: Bench; versusLabel: string; current?: number; onPick: (m: number) => void }) {
+  const [all, setAll] = useState(false)
+  const shown = all ? games : games.slice(0, 15)
+  return (
+    <>
+      <div className="tablewrap">
+        <table className="items">
+          <thead>
+            <tr>
+              <th>When</th>
+              <th>Hero</th>
+              <th>Result</th>
+              <th>K/D/A</th>
+              <th>Length</th>
+              <th>Souls at 12 min</th>
+              <th>Souls at end</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((g) => {
+              const h = assets.heroById.get(g.hero)
+              const s = g.snaps[g.snaps.length - 1]
+              const g12 = soulGap(g, bench, 720)
+              // end of game vs the benchmark at the last fixed time the game reached
+              const lastT = [...STAMPS].reverse().find((t) => t <= g.dur)
+              const gEnd = lastT ? soulGap(g, bench, lastT) : null
+              const gapCell = (x: number | null) => (x == null ? <td className="muted">–</td> : <td className={x >= 0.1 ? 'good' : x <= -0.1 ? 'bad' : ''}>{signed(x)}</td>)
+              return (
+                <tr key={g.id} className={g.id === current ? 'on' : ''} onClick={() => onPick(g.id)}>
+                  <td>{new Date(g.start * 1000).toLocaleDateString()}</td>
+                  <td className="who">
+                    {h?.icon && <img src={h.icon} alt="" />}
+                    {h?.name}
+                  </td>
+                  <td className={g.win ? 'good' : 'bad'}>{g.win ? 'Win' : 'Loss'}</td>
+                  <td>
+                    {s?.kills}/{s?.deaths}/{s?.assists}
+                  </td>
+                  <td>{clock(g.dur)}</td>
+                  {gapCell(g12)}
+                  {gapCell(gEnd)}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small">
+        Souls vs {versusLabel} on the same hero. Click a game for the full breakdown.{' '}
+        {games.length > 15 && (
+          <button className="link" onClick={() => setAll(!all)}>
+            {all ? 'Show fewer' : `Show all ${games.length}`}
+          </button>
+        )}
+      </p>
+    </>
+  )
+}
+
+function Pair({ a, b, low, big }: { a: number; b: number; low?: boolean; big?: boolean }) {
+  if (isNaN(b)) return <td>{big ? compact(a) : Math.round(a)}</td>
+  const r = b ? a / b - 1 : a > 0 ? 1 : 0
+  const good = low ? -r : r
+  const f = (v: number) => (big ? compact(v) : String(Math.round(v * 10) / 10))
+  return (
+    <td className={Math.abs(a - b) < 1 && !big ? '' : good >= 0.1 ? 'good' : good <= -0.1 ? 'bad' : ''}>
+      {f(a)} <small className="muted">{f(b)}</small>
+    </td>
+  )
+}
+
+interface Series {
+  label: string
+  color: string
+  dash?: boolean
+  pts: { t: number; v: number }[]
+}
+
+/** Lines over game time with labelled ends and a hover crosshair. */
+function LineChart({ title, series }: { title: string; series: Series[] }) {
+  const [hover, setHover] = useState<number | null>(null)
+  const live = series.filter((s) => s.pts.length >= 2)
+  if (!live.length) return null
+  const W = 640
+  const H = 210
+  const L = 44
+  const R = 100
+  const T = 10
+  const B = 24
+  const maxT = Math.max(...live.map((s) => s.pts[s.pts.length - 1].t))
+  const maxY = Math.max(1e-6, ...live.flatMap((s) => s.pts.map((p) => p.v))) * 1.05
+  const x = (t: number) => L + (t / maxT) * (W - L - R)
+  const y = (v: number) => T + (1 - v / maxY) * (H - T - B)
+  const step = niceStep(maxY / 4)
+  const ticksY = Array.from({ length: Math.floor(maxY / step) + 1 }, (_, i) => i * step)
+  const ticksX = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50].filter((m) => m * 60 <= maxT)
+  const times = [...new Set(live.flatMap((s) => s.pts.map((p) => p.t)))].sort((a, b) => a - b)
+  const fmt = (v: number) => (maxY >= 1000 ? compact(v) : v < 10 ? v.toFixed(1) : String(Math.round(v)))
+  // end labels, nudged apart
+  const ends = live.map((s) => ({ s, y: y(s.pts[s.pts.length - 1].v), x: x(s.pts[s.pts.length - 1].t) })).sort((a, b) => a.y - b.y)
+  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 14) ends[i].y = ends[i - 1].y + 14
+  const ht = hover != null ? times[hover] : null
+  const valAt = (s: Series, t: number) => s.pts.reduce((a, p) => (Math.abs(p.t - t) < Math.abs(a.t - t) ? p : a))
+  const onMove = (e: React.MouseEvent<SVGRectElement>) => {
+    const box = (e.currentTarget.ownerSVGElement as SVGSVGElement).getBoundingClientRect()
+    const t = ((((e.clientX - box.left) / box.width) * W - L) / (W - L - R)) * maxT
+    let best = 0
+    times.forEach((p, i) => (Math.abs(p - t) < Math.abs(times[best] - t) ? (best = i) : 0))
+    setHover(best)
+  }
+  return (
+    <div className="soulchart">
+      <div className="small muted">{title}</div>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={title}>
+        {ticksY.map((v) => (
+          <g key={v}>
+            <line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className="grid" />
+            <text x={L - 6} y={y(v) + 4} textAnchor="end" className="axis">
+              {fmt(v)}
+            </text>
+          </g>
+        ))}
+        {ticksX.map((m) => (
+          <text key={m} x={x(m * 60)} y={H - 6} textAnchor="middle" className="axis">
+            {m}m
+          </text>
+        ))}
+        {live.map((s) => (
+          <path key={s.label} d={s.pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.t)},${y(p.v)}`).join(' ')} fill="none" stroke={s.color} strokeWidth={2} strokeDasharray={s.dash ? '5 4' : undefined} />
+        ))}
+        {ends.map((e) => (
+          <text key={e.s.label} x={e.x + 6} y={e.y + 4} className="endlabel">
+            {e.s.label}
+          </text>
+        ))}
+        {ht != null && (
+          <g pointerEvents="none">
+            <line x1={x(ht)} x2={x(ht)} y1={T} y2={H - B} className="cross" />
+            {live.map((s) => {
+              const p = valAt(s, ht)
+              return <circle key={s.label} cx={x(p.t)} cy={y(p.v)} r={4} fill={s.color} stroke="var(--panel)" strokeWidth={2} />
+            })}
+          </g>
+        )}
+        <rect x={L} y={T} width={W - L - R} height={H - T - B} fill="transparent" onMouseMove={onMove} onMouseLeave={() => setHover(null)} />
+      </svg>
+      <div className="small charttip">
+        {ht != null ? <b>{clock(ht)}</b> : <span className="muted">hover for numbers</span>}
+        {live.map((s) => (
+          <span key={s.label}>
+            {' '}
+            · <span className="swatch" style={{ background: s.color }} /> {s.label}
+            {ht != null && ` ${fmt(valAt(s, ht).v)}`}
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function niceStep(raw: number) {
+  const p = 10 ** Math.floor(Math.log10(raw || 1))
+  const n = raw / p
+  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p
+}
