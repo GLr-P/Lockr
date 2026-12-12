@@ -46,31 +46,22 @@ const YOU = '#b8892f'
 const AVG = '#5a9fd6'
 const OPP = '#8f887c'
 
-type Versus = 'top' | 'asc' | 'rank' | 'all'
 type View = 'overall' | 'hero' | 'match'
-
-function versusFilters(filters: Filters, v: Versus, tier: number): Filters {
-  const base: Filters = { ...filters, window: '30d', minTier: 0, maxTier: 11 }
-  if (v === 'top') return { ...base, minTier: 11 }
-  if (v === 'asc') return { ...base, minTier: 10 }
-  if (v === 'rank' && tier > 0) return { ...base, minTier: tier, maxTier: tier }
-  return base
-}
 
 export function Coaching({ assets, filters, player, setPlayer }: { assets: Assets; filters: Filters; player: number; setPlayer: (id: number) => void }) {
   const players = savedPlayers()
   const id = player || meId() || players[0]?.accountId || 0
-  const [versus, setVersus] = useState<Versus>('top')
   const [limit, setLimit] = useState(60)
   const [view, setView] = useState<View>('overall')
   const [heroPick, setHeroPick] = useState(0)
   const [matchPick, setMatchPick] = useState(0)
 
   const rank = useLoad(() => (id ? playerRank(id).catch(() => null) : Promise.resolve(null)), [id])
-  const tier = rank.data?.rank ?? 0
-  const peerF = useMemo(() => versusFilters(filters, versus, tier), [filters, versus, tier])
+  // compared with the shared rank picker (Oracle+ by default), last 30 days of their games
+  const peerF = useMemo<Filters>(() => ({ ...filters, window: '30d' }), [filters])
   const rankName = (t: number) => assets.ranks.find((r) => r.tier === t)?.name ?? ''
-  const versusLabel = versus === 'top' ? `${rankName(11) || 'top rank'} players` : versus === 'asc' ? `${rankName(10)}+ players` : peerF.minTier === 0 ? 'all players' : `${rankName(peerF.minTier)} players`
+  const { minTier: lo, maxTier: hi } = peerF
+  const versusLabel = lo === 0 && hi === 11 ? 'all players' : lo === hi ? `${rankName(lo)} players` : hi === 11 ? `${rankName(lo)}+ players` : `${rankName(lo)} to ${rankName(hi)} players`
 
   const games = useLoad(() => (id ? recentGames(id, limit, filters, assets) : Promise.resolve([])), [id, limit, filters.mode])
   const heroes = useMemo(() => heroCounts(games.data ?? []), [games.data])
@@ -110,19 +101,6 @@ export function Coaching({ assets, filters, player, setPlayer }: { assets: Asset
           </select>
         </label>
         <label>
-          Compare with
-          <Seg
-            value={versus}
-            onChange={setVersus}
-            options={[
-              ['top', rankName(11) || 'Top rank'],
-              ['asc', `${rankName(10)}+`],
-              ['rank', 'My rank'],
-              ['all', 'Everyone'],
-            ]}
-          />
-        </label>
-        <label>
           Games
           <Seg
             value={limit}
@@ -148,8 +126,7 @@ export function Coaching({ assets, filters, player, setPlayer }: { assets: Asset
         />
       </div>
       <p className="muted small">
-        Your last {limit} uploaded games, compared with {versusLabel} on the same hero (last 30 days), every 3 minutes up to 15 and every 5 after.
-        {versus === 'rank' && tier <= 0 && rank.data !== undefined && ' Rank unknown, so comparing with everyone.'}
+        Your last {limit} uploaded games, compared with {versusLabel} on the same hero (last 30 days), every 3 minutes up to 15 and every 5 after. Change the ranks with the picker above.
       </p>
 
       {games.error && <p className="error">Couldn't load your games: {games.error}</p>}

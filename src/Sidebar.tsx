@@ -55,7 +55,7 @@ export const TABS: { id: Tab; label: string; blurb: string; icon: React.ReactNod
   {
     id: 'coach',
     label: 'Coaching',
-    blurb: 'Where in the game you fall behind top players, game by game, hero by hero and overall, and what to work on.',
+    blurb: 'Where in the game you fall behind higher ranks, game by game, hero by hero and overall, and what to work on.',
     icon: icon('M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4'),
     group: 'Players',
   },

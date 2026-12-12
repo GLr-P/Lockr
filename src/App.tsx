@@ -115,13 +115,13 @@ export default function App() {
           )}
         </div>
 
-        {(heroTab || route.tab === 'heroes') && (
+        {(heroTab || route.tab === 'heroes' || route.tab === 'coach') && (
           <DataPicker
             assets={assets}
             filters={filters}
             setRanks={(minTier, maxTier) => setFilters((f) => ({ ...f, minTier, maxTier }))}
             source={route.tab === 'helper' ? source : prosTab && source === 'pros' ? 'pros' : 'ranks'}
-            setSource={route.tab === 'helper' || prosTab ? setSource : undefined}
+            setSource={route.tab === 'helper' || prosTab ? setSource : undefined /* coaching: ranks only */}
             people={prosTab ? ['pros'] : undefined}
           />
         )}
