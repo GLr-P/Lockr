@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { BuildExplorer, Seg } from './BuildExplorer'
 import { Coaching } from './Coaching'
 import { Sidebar, TABS, type Tab } from './Sidebar'
@@ -8,7 +8,7 @@ import type { Source } from './helperData'
 import { Upload } from './Upload'
 import { Patches } from './Patches'
 import { Analysis } from './Analysis'
-import { BuildHelper, MAX_ENEMIES } from './BuildHelper'
+import { BuildHelper, MAX_ENEMIES, prefetchHero } from './BuildHelper'
 import { MeFriends } from './MeFriends'
 import { TopPlayers } from './TopPlayers'
 import { defaultFilters, loadAssets, type Assets, type Filters, type Hero } from './data'
@@ -125,7 +125,7 @@ export default function App() {
             people={prosTab ? ['pros'] : undefined}
           />
         )}
-        {heroTab && <HeroPicker assets={assets} heroId={route.heroId} onPick={pickHero} />}
+        {heroTab && <HeroPicker assets={assets} heroId={route.heroId} onPick={pickHero} onRest={route.tab === 'helper' && source !== 'stars' ? (id) => prefetchHero({ assets, filters, heroId: id, source }) : undefined} />}
         {heroTab && hero && <HeroBanner hero={hero} />}
 
         {route.tab === 'upload' ? (
@@ -186,8 +186,9 @@ export default function App() {
   )
 }
 
-function HeroPicker({ assets, heroId, onPick }: { assets: Assets; heroId: number; onPick: (id: number) => void }) {
+function HeroPicker({ assets, heroId, onPick, onRest }: { assets: Assets; heroId: number; onPick: (id: number) => void; onRest?: (id: number) => void }) {
   const [q, setQ] = useState('')
+  const rest = useRef<number | undefined>(undefined)
   const shown = q ? assets.heroes.filter((h) => h.name.toLowerCase().includes(q.toLowerCase())) : assets.heroes
   return (
     <div className="heropicker">
@@ -200,7 +201,7 @@ function HeroPicker({ assets, heroId, onPick }: { assets: Assets; heroId: number
       />
       <div className="heroes">
         {shown.map((h) => (
-          <button key={h.id} className={h.id === heroId ? 'hero on' : 'hero'} title={h.name} onClick={() => onPick(h.id)} style={{ '--hc': h.color } as React.CSSProperties}>
+          <button key={h.id} className={h.id === heroId ? 'hero on' : 'hero'} title={h.name} onPointerEnter={() => onRest && h.id !== heroId && (rest.current = window.setTimeout(() => onRest(h.id), 250))} onPointerLeave={() => clearTimeout(rest.current)} onClick={() => onPick(h.id)} style={{ '--hc': h.color } as React.CSSProperties}>
             <img src={h.icon} alt={h.name} />
           </button>
         ))}

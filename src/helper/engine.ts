@@ -2,8 +2,8 @@
 //  1. the soul clock: average souls at each minute for this hero at Oracle+ (what you can afford by when);
 //  2. every item buy grouped by the souls the player had when buying (each buy is compared with every other buy at the same
 //     souls, which takes out "richer players win more"), cut into the game phases by the soul clock;
-//  3. a sample of real games with the player's whole build, to sort games into playstyles by where the souls went.
-import { get, getReduced } from '../api'
+//  3. a sample of real games (up to 4,000) with the player's whole build, to sort games into playstyles by where the souls went.
+import { get, graph } from '../api'
 import { filterParams, type Assets, type Filters, type Item } from '../data'
 import { PHASES, REF_TIER, sourceParams, SUPPORT_ITEMS, type Ctx } from '../helperData'
 
@@ -143,55 +143,65 @@ export interface Buy {
   t: number // seconds into the game
   souls: number // souls when bought
   sold: number // seconds, 0 = kept
+  imbue?: number // ability it was put on (imbued items)
 }
 export interface Game {
+  id?: number
   win: boolean
   dur: number
   buys: Buy[] // shop items, in buy order
   abilities: number[] // ability point spends, in order
 }
 
-interface RawMatch {
-  winning_team: string
+interface RawPlayerGame {
+  match_id: number
+  won: boolean
   duration_s: number
-  players: { hero_id: number; team: string; account_id: number; items: { game_time_s: number; item_id: number; sold_time_s: number; net_worth_at_buy: number }[] }[]
+  items: { game_time_s: number; item_id: number; sold_time_s: number; net_worth_at_buy: number; imbued_ability_id: number }[]
 }
 
-export const SAMPLE_GAMES = 1000
+// Pages of the sample, asked for together: the small one is back in about a second and shows the playstyles, the big one
+// (about 5 s) makes the build sure. More pages would be a little faster but each one costs a full read of the hourly limit.
+const PAGES = [300, 3000]
+export const SAMPLE_GAMES = PAGES.reduce((a, b) => a + b, 0)
+const SAMPLE_TTL = 6 * 3600_000 // builds don't change by the hour
 
-/** Up to 1,000 recent games of the hero in this data, with the player's whole build (about 6 MB, once per hour). */
-export async function gameSample(c: Ctx, assets: Assets): Promise<Game[]> {
+/** One page of the hero's most recent games in this data, with the player's whole build. */
+export async function gameSample(c: Ctx, assets: Assets, page = 0): Promise<Game[]> {
   const { p, accounts } = await sourceParams(c)
   if (accounts && !accounts.length) return []
-  const q = {
-    hero_ids: [c.heroId],
-    include_info: true,
-    include_player_items: true,
-    game_mode: 'normal',
-    match_mode: p.match_mode,
-    min_unix_timestamp: p.min_unix_timestamp,
-    min_average_badge: p.min_average_badge,
-    max_average_badge: p.max_average_badge,
-    account_ids: accounts,
-    only_filtered_players: accounts ? true : undefined,
-    limit: SAMPLE_GAMES,
-  }
-  const heroId = c.heroId
-  return getReduced<RawMatch[], Game[]>('/v1/matches/metadata', q, (raw) =>
-    raw.flatMap((m) =>
-      m.players
-        .filter((pl) => pl.hero_id === heroId && (!accounts || accounts.includes(pl.account_id)))
-        .map((pl) => {
-          const ev = [...pl.items].sort((a, b) => a.game_time_s - b.game_time_s)
-          return {
-            win: pl.team === m.winning_team,
-            dur: m.duration_s,
-            buys: ev.filter((e) => assets.itemById.has(e.item_id)).map((e) => ({ id: e.item_id, t: e.game_time_s, souls: e.net_worth_at_buy, sold: e.sold_time_s })),
-            abilities: ev.filter((e) => assets.abilityById.has(e.item_id)).map((e) => e.item_id),
-          }
-        }),
-    ),
+  const badge = [p.min_average_badge ? `gte:${p.min_average_badge}` : '', p.max_average_badge ? `lte:${p.max_average_badge}` : ''].filter(Boolean).join(',')
+  const where = [
+    `hero_id:{eq:${c.heroId}}`,
+    `start_time:{gte:${p.min_unix_timestamp}}`,
+    'game_mode:{eq:"Normal"}',
+    `match_mode:{in:[${p.match_mode ? `"${p.match_mode}"` : '"Ranked","Unranked"'}]}`,
+    badge && `average_badge:{${badge}}`,
+    accounts && `account_id:{in:[${accounts.join(',')}]}`,
+  ].filter(Boolean)
+  const query = `{match_players(where:{${where.join(',')}},order_by:MATCH_ID,order_direction:DESC,limit:${PAGES[page]},offset:${PAGES.slice(0, page).reduce((a, b) => a + b, 0)}){match_id won duration_s items{game_time_s item_id sold_time_s net_worth_at_buy imbued_ability_id}}}`
+  return graph<{ match_players: RawPlayerGame[] }, Game[]>(
+    query,
+    (d) =>
+      d.match_players.map((g) => {
+        const ev = [...g.items].sort((a, b) => a.game_time_s - b.game_time_s)
+        return {
+          id: g.match_id,
+          win: g.won,
+          dur: g.duration_s,
+          buys: ev.filter((e) => assets.itemById.has(e.item_id)).map((e) => ({ id: e.item_id, t: e.game_time_s, souls: e.net_worth_at_buy, sold: e.sold_time_s, ...(e.imbued_ability_id ? { imbue: e.imbued_ability_id } : {}) })),
+          abilities: ev.filter((e) => assets.abilityById.has(e.item_id)).map((e) => e.item_id),
+        }
+      }),
+    c.source === 'me' ? 600_000 : SAMPLE_TTL,
   )
+}
+/** Every page together (a game that slid onto the next page meanwhile is counted once). */
+export async function fullSample(c: Ctx, assets: Assets): Promise<Game[]> {
+  const pages = await Promise.allSettled(PAGES.map((_, i) => gameSample(c, assets, i)))
+  const got = pages.flatMap((p) => (p.status === 'fulfilled' ? [p.value] : []))
+  if (!got.length) throw (pages[0] as PromiseRejectedResult).reason
+  return [...new Map(got.flat().map((g) => [g.id, g])).values()]
 }
 
 export interface StyleWeights {

@@ -2,6 +2,7 @@
 import type { Assets, Item } from '../data'
 import { PHASES, type AbilitySeq, type RefMap, type Source, type VsRow } from '../helperData'
 import type { Inputs } from './engine'
+import type { Effect } from './planner'
 import { refValue, SCORE_PARTS, scoreClass, scoreItems, type ScoreKey, type ScoreWeights } from '../score'
 import { maxOrder } from '../players'
 import { compact, pct, signedPct, wilson } from '../stats'
@@ -42,6 +43,7 @@ export function rate(
   w: ScoreWeights,
   source: Source,
   ref: { pros: RefMap; high: RefMap } | null = null,
+  effects: Map<number, Effect> | null = null, // each item's effect at the same minute and souls, when the game sample is in
 ) {
   const colWr = input.phaseWr
   const baseWr = input.baseWr
@@ -78,7 +80,7 @@ export function rate(
       matches: main.matches,
       wins: main.wins,
       pick: main.matches / games,
-      lift: raw * (main.matches / (main.matches + SHRINK)),
+      lift: effects?.get(it.id)?.lift ?? raw * (main.matches / (main.matches + SHRINK)),
       sure: lo > expWr ? 1 : hi < expWr ? -1 : 0,
       soulsAtBuy: main.souls / main.matches,
       wpa: wpaBy.get(it.id) ?? null,

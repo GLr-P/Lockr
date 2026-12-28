@@ -2,13 +2,14 @@
 // notes, ability order) with Lockr's helper beside it. The helper follows the category you're working on: lane opening and
 // spike paths, what to buy next from the items so far, the best items and situational answers of that part of the game,
 // and a shop of every item with its Score. "Suggest a full build" fills it all in; "Copy for game" gives the in-game code.
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Assets, Hero, Item } from '../data'
 import { compact } from '../stats'
 import { buildItems, cat, emptyBuild, fromCode, mainItems, PHASE_NAMES, PHASE_RANGE, putItem, toCode, withoutItem, type BCat, type Build } from './build'
 import { LaneGuide, timeline } from './BuildSheet'
 import { SLOT_INFO } from './Designer'
-import type { BuyWindow, Clock, OpeningPick } from './engine'
+import { STYLE_LABEL, type BuyWindow, type Clock, type OpeningPick } from './engine'
+import type { Suggested } from './suggest'
 import { buildMessage, decodeBuild, encodeBuild, MAX_CODE_BYTES } from './gameCode'
 import { nextPaths, situWhy, SLOTS, type Route, type SituPick } from './sheet'
 import { ScoreBadge, tip, type RatedSet } from './shared'
@@ -24,7 +25,9 @@ export function BuildEditor(props: {
   build: Build
   saved: boolean
   setBuild: (b: Build | null) => void
-  suggest: () => Build | null
+  suggest: () => Suggested | null
+  ready: boolean // every game is in, a suggestion can be made
+  failed: string // why it can't be
   opening: OpeningPick[]
   routes: Route[][]
   windows: Map<number, BuyWindow>
@@ -35,11 +38,12 @@ export function BuildEditor(props: {
   endSouls: number
   onOpen: (id: number) => void
 }) {
-  const { assets, hero, rated, clock, build, saved, setBuild, suggest, opening, routes, windows, situ, few, abilityChoices, commonAbilities, endSouls, onOpen } = props
+  const { assets, hero, rated, clock, build, saved, setBuild, suggest, ready, failed, opening, routes, windows, situ, few, abilityChoices, commonAbilities, endSouls, onOpen } = props
   const [activeKey, setActiveKey] = useState<string | null>(null)
   const [sel, setSel] = useState<number | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
   const [paste, setPaste] = useState<string | null>(null)
+  const [waiting, setWaiting] = useState(false)
   const active = build.cats.find((c) => c.key === activeKey) ?? build.cats.find((c) => !c.optional) ?? build.cats[0]
   const activeIdx = build.cats.indexOf(active)
 
@@ -52,7 +56,7 @@ export function BuildEditor(props: {
   const spikes = times.filter((t) => t.spike)
   const bytes = useMemo(() => buildMessage(toCode(build, hero.id)).length, [build, hero.id])
 
-  const flash = (m: string) => (setMsg(m), setTimeout(() => setMsg((x) => (x === m ? null : x)), 6000))
+  const flash = (m: string) => (setMsg(m), setTimeout(() => setMsg((x) => (x === m ? null : x)), 9000))
   const update = (b: Build) => setBuild(b)
   const setCat = (key: string, change: Partial<BCat>) => update({ ...build, cats: build.cats.map((c) => (c.key === key ? { ...c, ...change } : c)) })
   const add = (id: number, key = active?.key) => key && update(putItem(build, id, key))
@@ -90,9 +94,29 @@ export function BuildEditor(props: {
 
   const doSuggest = () => {
     if (saved && buildItems(build).length && !confirm('Replace your build with a full suggested build?')) return
-    const s = suggest()
-    if (s) (update(s), setActiveKey(s.cats[0]?.key ?? null), flash('Filled in the whole build. Change anything, then Copy for game.'))
+    setWaiting(true) // runs below as soon as every game is in
   }
+  useEffect(() => {
+    if (!waiting) return
+    if (failed) {
+      setWaiting(false)
+      flash(`Couldn't load the games: ${failed}`)
+      return
+    }
+    if (!ready) return
+    setWaiting(false)
+    const s = suggest()
+    if (!s) {
+      flash('Not enough games in this data for a full build. Try a longer time window or wider ranks.')
+      return
+    }
+    update(s.build)
+    setActiveKey(s.build.cats[0]?.key ?? null)
+    const why = s.auto ? `${STYLE_LABEL[s.auto.id]} is the best bet on ${hero.name} (${Math.round(s.auto.share * 100)}% play it, ${Math.round(s.auto.wr * 100)}% win). Pick a playstyle above for another. ` : ''
+    flash(`${why}Built from ${s.games.toLocaleString()} games. Change anything, then Copy for game.`)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting, ready, failed])
+  useEffect(() => setWaiting(false), [hero.id])
   const copyGame = () => {
     if (bytes > MAX_CODE_BYTES) return flash(`Too big for the game (${bytes.toLocaleString()} of ${MAX_CODE_BYTES.toLocaleString()} bytes): shorten notes or remove items.`)
     navigator.clipboard.writeText(encodeBuild(toCode(build, hero.id))).then(() => flash('Copied. In game: shop → Browse Builds → Create New Build → Paste Build, then save.'))
@@ -132,8 +156,8 @@ export function BuildEditor(props: {
     <div className="geditor">
       <div className="gbar">
         <input className="gbuildname" value={build.name} maxLength={60} onChange={(e) => update({ ...build, name: e.target.value })} title="Build name (shown in game)" />
-        <button className="primary" onClick={doSuggest} disabled={!rated} title="Fill every category with Lockr's best build for this data">
-          Suggest a full build
+        <button className="primary" onClick={doSuggest} disabled={waiting} title="Fill every category with Lockr's best build for this data">
+          {waiting ? 'Reading games…' : 'Suggest a full build'}
         </button>
         <button onClick={copyGame} title="Copy the in-game build code">
           Copy for game
@@ -243,7 +267,7 @@ export function BuildEditor(props: {
                 {selItem && c.items.some((i) => i.id === sel) && (
                   <div className="gselbar" onClick={(e) => e.stopPropagation()}>
                     <b className="small">{assets.itemById.get(selItem.id)?.name}</b>
-                    <input autoFocus placeholder="Note (shown in game)" maxLength={120} value={selItem.note ?? ''} onChange={(e) => setNote(selItem.id, e.target.value)} />
+                    <input autoFocus placeholder="Note (shown in game)" maxLength={200} value={selItem.note ?? ''} onChange={(e) => setNote(selItem.id, e.target.value)} />
                     <button onClick={() => onOpen(selItem.id)}>Details</button>
                     <button className="link" onClick={() => setSel(null)}>
                       done

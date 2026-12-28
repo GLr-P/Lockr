@@ -192,7 +192,7 @@ export async function loadAssets(): Promise<Assets> {
     .sort((a, b) => a.name.localeCompare(b.name))
   const idByClass = new Map(ri.map((i) => [i.class_name ?? '', i.id]))
   const items = ri
-    .filter((i) => i.type === 'upgrade' && i.shopable && i.item_tier)
+    .filter((i) => i.type === 'upgrade' && i.shopable && i.item_tier && !i.name.startsWith('upgrade_')) // seasonal event items have no name yet
     .map((i) => ({
       id: i.id,
       name: i.name,

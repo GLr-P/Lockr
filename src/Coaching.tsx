@@ -65,15 +65,18 @@ const YOU = '#b8892f'
 const AVG = '#5a9fd6'
 const OPP = '#8f887c'
 
+// #tab=coach&a=<account>&m=<match> opens one match (the Discord bot's DMs link here)
+const linkedMatch = Number(new URLSearchParams(location.hash.slice(1)).get('m')) || 0
+
 type View = 'overall' | 'week' | 'hero' | 'match'
 
 export function Coaching({ assets, filters, player, setPlayer }: { assets: Assets; filters: Filters; player: number; setPlayer: (id: number) => void }) {
   const players = savedPlayers()
   const id = player || meId() || players[0]?.accountId || 0
   const [limit, setLimit] = useState(60)
-  const [view, setView] = useState<View>('overall')
+  const [view, setView] = useState<View>(linkedMatch ? 'match' : 'overall')
   const [heroPick, setHeroPick] = useState(0)
-  const [matchPick, setMatchPick] = useState(0)
+  const [matchPick, setMatchPick] = useState(linkedMatch)
   // the start point: games from it on are compared with the games before it (saved per player in this browser)
   const [marks, setMarks] = useState<Record<number, Mark | null>>({})
   const mark = id in marks ? marks[id] : getMark(id)
@@ -104,7 +107,7 @@ export function Coaching({ assets, filters, player, setPlayer }: { assets: Asset
     return c && c.size >= 3 ? c : undefined
   }
 
-  if (!players.length)
+  if (!id)
     return (
       <p className="muted">
         Add yourself in <a href="#tab=me">Me &amp; friends</a> first, then come back for coaching.
@@ -119,6 +122,7 @@ export function Coaching({ assets, filters, player, setPlayer }: { assets: Asset
         <label>
           Player
           <select value={id} onChange={(e) => setPlayer(Number(e.target.value))}>
+            {!players.some((p) => p.accountId === id) && <option value={id}>Linked player</option>}
             {players.map((p) => (
               <option key={p.accountId} value={p.accountId}>
                 {p.name}

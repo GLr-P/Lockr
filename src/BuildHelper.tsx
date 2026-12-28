@@ -27,10 +27,11 @@ import {
 import { AllItems } from './helper/AllItems'
 import { AbilityGrid, ItemsByStage } from './helper/BuildSheet'
 import { BuildEditor } from './helper/BuildEditor'
-import { buildItems, emptyBuild, fromCode, fromSheet, loadBuild, putItem, saveBuild, suggestBuild, type Build } from './helper/build'
+import { buildItems, emptyBuild, fromCode, fromSheet, loadBuild, putItem, saveBuild, type Build } from './helper/build'
 import { NextItems } from './helper/Designer'
-import { autoBuild, situationalByPhase, spikeRoutes, type Route } from './helper/sheet'
-import { buyWindows, gameSample, openingFrom, styleGames, itemsByWorth, itemsStyle, soulClock, STYLE_HINT, STYLE_LABEL, styleAbilities, styleInputs, styleShares, worthInputs, type StyleId } from './helper/engine'
+import { situationalByPhase, spikeRoutes, type Route } from './helper/sheet'
+import { styleEffects, suggestFull } from './helper/suggest'
+import { buyWindows, fullSample, gameSample, openingFrom, type Game, styleGames, itemsByWorth, itemsStyle, soulClock, STYLE_HINT, STYLE_LABEL, styleAbilities, styleInputs, styleShares, worthInputs, type StyleId } from './helper/engine'
 import { clearShared, sharedFor } from './helper/shareBuild'
 import { Movers } from './helper/Movers'
 import { AbilityIcons, Card, ItemIcon, ItemInfoBox, ItemRowBtn, MIN_GAMES, rate, ScoreBadge, topAbilityOrders, WEIGHTS, type Rated, type RatedSet } from './helper/shared'
@@ -76,11 +77,11 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
   // whose games, and the soul clock (Oracle+ average souls by minute) that sets the phases and budgets
   const ctx: Ctx = base
   const key = [base.heroId, base.source, JSON.stringify(base.filters)].join('|')
+  const [sample, allGames, sampleError] = useSample(ctx, assets, key) // first: the slowest request, and playstyles wait for it
   const all = useLoad(() => heroItems(base), [key])
   const clockQ = useLoad(() => soulClock(assets, base.filters, base.heroId), [base.heroId + JSON.stringify(base.filters)])
   const worth = useLoad(() => itemsByWorth(ctx), [key])
   const flow = useLoad(() => itemFlow(ctx), [key])
-  const sample = useLoad(() => gameSample(ctx, assets).catch(() => []), [key])
   const vs = useLoad(() => (enemies.length ? itemsVsEnemies(ctx) : Promise.resolve(null)), [key, enemies.length > 0])
   const wpa = useLoad(() => (ctx.source === 'ranks' ? wpaStats({ assets, filters: ctx.filters, heroId: ctx.heroId, have: [], enemy: 0 }).catch(() => []) : Promise.resolve([])), [key])
   const abilAll = useLoad(() => abilitySeqs(ctx).catch(() => [] as AbilitySeq[]), [key])
@@ -100,9 +101,10 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
     [worth.data, clockQ.data, all.data],
   )
   const inputs = useMemo(() => (allIn && clockQ.data ? styleInputs(allIn, sample.data ?? [], style, assets, clockQ.data) : null), [allIn, clockQ.data, sample.data, style, assets])
+  const effects = useMemo(() => (allIn && allGames && allGames.length >= 500 ? styleEffects(allGames, style, allIn, assets) : null), [allIn, allGames, style, assets])
   const rated = useMemo(
-    () => (inputs ? rate(inputs, assets, enemies, vs.data, style === 'any' ? (wpa.data ?? []) : [], weights.w, ctx.source, ref.data ?? null) : null),
-    [inputs, assets, enemies, vs.data, wpa.data, weights.w, ctx.source, ref.data, style],
+    () => (inputs ? rate(inputs, assets, enemies, vs.data, style === 'any' ? (wpa.data ?? []) : [], weights.w, ctx.source, ref.data ?? null, effects) : null),
+    [inputs, assets, enemies, vs.data, wpa.data, weights.w, ctx.source, ref.data, style, effects],
   )
   // the lane comes before a playstyle is chosen: its opening and paths use every game
   const ratedAll = useMemo(
@@ -115,14 +117,13 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
   const opening = useMemo(() => openingFrom(sample.data ?? []), [sample.data])
   const windows = useMemo(() => buyWindows(styleG), [styleG])
   const openIds = useMemo(() => opening.map((p) => p.choices[0].id), [opening])
-  const auto = useMemo(() => (rated && soulClockV ? autoBuild(rated, assets, hero, soulClockV, ctx.source !== 'ranks', style === 'spirit' ? 'spirit' : style === 'gun' ? 'weapon' : undefined, openIds) : null), [rated, soulClockV, assets, hero, ctx.source, style, openIds])
   const routes = useMemo((): Route[][] => {
     if (!ratedAll || !soulClockV || !openIds.length) return []
     const minN = ctx.source !== 'ranks' ? MIN_GAMES.few : ratedAll.minN
     return (['weapon', 'spirit', 'vitality'] as const).map((sl) => spikeRoutes(sl, openIds, ratedAll, assets, soulClockV, minN))
   }, [ratedAll, soulClockV, openIds, assets, ctx.source])
-  const situ = useMemo(() => (rated && auto ? situationalByPhase(rated, assets, new Set([...auto.steps.lane, ...auto.steps.early, ...auto.steps.mid, ...auto.steps.late])) : null), [rated, auto, assets])
-  if (import.meta.env.DEV) (window as unknown as { __lockr: unknown }).__lockr = { rated, auto, inputs, clock: clockQ.data, games: sample.data, assets, style }
+  const situ = useMemo(() => (rated ? situationalByPhase(rated, assets, new Set()) : null), [rated, assets])
+  if (import.meta.env.DEV) (window as unknown as { __lockr: unknown }).__lockr = { rated, effects, inputs, clock: clockQ.data, games: sample.data, assets, style }
   const empty = useMemo(() => emptyBuild(hero), [hero])
   const build = custom ?? empty
   const taken = useMemo(() => new Set(buildItems(build)), [build])
@@ -136,8 +137,26 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
   const toggleEnemy = (id: number) =>
     setEnemies(enemies.includes(id) ? enemies.filter((e) => e !== id) : enemies.length < MAX_ENEMIES ? [...enemies, id] : enemies)
   const topOrder = useMemo(() => topAbilityOrders(abil.data ?? []), [abil.data])
+  const tierName = (t: number) => assets.ranks.find((r) => r.tier === t)?.name ?? ''
+  const { minTier: lo, maxTier: hi } = ctx.filters
+  const rankGames = lo === 0 && hi === 11 ? 'games of all ranks' : hi === 11 ? `${tierName(lo)}+ games` : lo === hi ? `${tierName(lo)} games` : `${tierName(lo)} to ${tierName(hi)} games`
+  const ready = !!allGames && !!allIn && !!clockQ.data && (!enemies.length || !!vs.data || !!vs.error)
   const suggest = () =>
-    rated && auto && situ ? suggestBuild({ hero, assets, rated, steps: auto.steps, situ, opening, routes, abilities: topOrder[0]?.seq ?? [] }) : null
+    allGames && clockQ.data
+      ? suggestFull({
+          assets,
+          hero,
+          clock: clockQ.data,
+          games: allGames,
+          agg: allIn,
+          style,
+          source: ctx.source === 'ranks' ? rankGames : `games of ${SOURCE_LABEL[ctx.source]}`,
+          counters: rated?.counters.map((r) => ({
+            id: r.item.id,
+            vs: [...r.vsEach].filter(([, v]) => v > 0.005).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([e]) => assets.heroById.get(e)?.name ?? ''),
+          })),
+        })
+      : null
   const vsLoading = enemies.length > 0 && !vs.data && !vs.error
   const onOpen = setOpen
 
@@ -164,8 +183,10 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
           options={[['any', 'Any'] as [StyleId, string], ...shares.map((o) => [o.id, `${STYLE_LABEL[o.id]} ${pct(o.share, 0)}`] as [StyleId, string])]}
         />
         <span className="muted small">
-          {!sample.data
-            ? 'Sorting recent games into playstyles…'
+          {sampleError
+            ? `Couldn't read recent games: ${sampleError}. Reload the page then.`
+            : !sample.data
+            ? 'Reading recent games for the playstyles…'
             : style === 'any'
               ? `All games. Playstyles come from where each of ${sample.data.length} recent games' souls went, not from one key item.`
               : `${STYLE_HINT[style]} ${styleShare ? `${styleShare.games} of ${sample.data.length} recent games, ${pct(styleShare.wr)} win.` : ''} Item numbers are from these games, blended with all games for items seen only a few times.`}
@@ -242,6 +263,8 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
           saved={!!custom}
           setBuild={setCustom}
           suggest={suggest}
+          ready={ready}
+          failed={sampleError || all.error || worth.error || clockQ.error || ''}
           opening={opening}
           routes={routes}
           windows={windows}
@@ -321,6 +344,40 @@ export function BuildHelper(props: { assets: Assets; ctx: Ctx; enemies: number[]
       )}
     </section>
   )
+}
+
+/** The hero's recent games: the first page as soon as it's in, then all pages together. */
+function useSample(ctx: Ctx, assets: Assets, key: string): [{ data: Game[] | null }, Game[] | null, string] {
+  const [s, setS] = useState<{ key: string; some: Game[] | null; full: Game[] | null; error?: string }>({ key: '', some: null, full: null })
+  useEffect(() => {
+    let live = true
+    const load = async () => {
+      const all = fullSample(ctx, assets)
+      all.catch(() => {}) // handled below
+      const first = await gameSample(ctx, assets).catch(() => null)
+      if (live && first) setS((s) => (s.key === key && s.full ? s : { key, some: first, full: null }))
+      try {
+        const full = await all
+        if (live) setS({ key, some: full, full })
+      } catch (e) {
+        if (live) setS({ key, some: [], full: null, error: (e as Error).message })
+      }
+    }
+    void load()
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  // data of the hero picked before never shows under the new one
+  const mine = s.key === key
+  return [{ data: mine ? s.some : null }, mine ? s.full : null, (mine && s.error) || '']
+}
+
+/** Starts loading a hero's playstyles before it's clicked (while the pointer rests on its picture). Only the small first
+ *  page: the stats site limits how much a connection can read an hour. */
+export function prefetchHero(ctx: Ctx) {
+  void gameSample(ctx, ctx.assets).catch(() => {})
 }
 
 function Section({ id, title, sub, children }: { id: string; title: string; sub: string; children: React.ReactNode }) {

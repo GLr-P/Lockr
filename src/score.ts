@@ -4,7 +4,7 @@
 // bell curve: 50 = average item here, 80+ = clearly among the best, 20- = clearly among the worst.
 
 export const SCORE_PARTS = [
-  { key: 'phase', label: 'Vs buys at the same souls', hint: 'Win rate against every other item bought with the same souls in hand: takes out "richer players win more"', def: 30 },
+  { key: 'phase', label: 'Vs buys at the same time and souls', hint: 'Win rate against other items bought at the same minute with the same souls spent: takes out "players who are ahead win more"', def: 30 },
   { key: 'delta', label: 'Win rate vs hero average', hint: 'Win rate of games with the item minus the hero\'s win rate, small samples pulled toward 0 (favours late items: long games)', def: 8 },
   { key: 'sure', label: 'Proven win rate', hint: 'Worst case of the 95% range minus what buys at the same souls win: rewards items that win across many games', def: 15 },
   { key: 'popular', label: 'Popularity', hint: 'Share of games that buy it. Kept low: most players copy the top in-game builds, so it shows habit more than strength', def: 3 },

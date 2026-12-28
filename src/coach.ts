@@ -424,7 +424,8 @@ export function timingFindings(rates: Record<string, Cell[]>, totals: Record<str
   const out: (Finding & { weight: number })[] = []
   for (const m of METRICS) {
     if (m.key === 'denies' || m.key === 'heal' || (only && !only.includes(m.key))) continue
-    const idx = STAMPS.map((_, i) => i).filter((i) => rates[m.key][i].games >= minGames && rates[m.key][i].peer >= m.min)
+    // in a single game the first 3 minutes are a handful of creeps: noise
+    const idx = STAMPS.map((_, i) => i).filter((i) => (i > 0 || minGames > 1) && rates[m.key][i].games >= minGames && rates[m.key][i].peer >= m.min)
     if (idx.length < 2) continue
     const g = idx.map((i) => ({ i, v: goodness(rates[m.key][i], m.low) }))
     const worst = g.reduce((a, b) => (b.v < a.v ? b : a))
@@ -760,9 +761,12 @@ export function sourceFindings(rates: Record<string, Cell[]>, versus: string, mi
       return { s, i, c, gap: (c.you - c.peer) * spanLen(i) }
     }),
   )
+  // a part of the game is either behind or ahead overall: few camps while the kills more than made up for it isn't a mistake
+  const net = new Map<number, number>()
+  for (const i of spans) net.set(i, SOURCES.reduce((a, s) => a + (rates[s.key][i].you - rates[s.key][i].peer) * spanLen(i), 0))
   const out: Finding[] = []
-  const behind = gaps.filter((g) => g.gap <= -150 && g.c.peer > 0 && g.c.you / g.c.peer < 0.85).sort((a, b) => a.gap - b.gap)
-  const ahead = gaps.filter((g) => g.gap >= 150 && g.c.you / Math.max(1, g.c.peer) > 1.15).sort((a, b) => b.gap - a.gap)
+  const behind = gaps.filter((g) => net.get(g.i)! < 0 && g.gap <= -150 && g.c.peer > 0 && g.c.you / g.c.peer < 0.85).sort((a, b) => a.gap - b.gap)
+  const ahead = gaps.filter((g) => net.get(g.i)! > 0 && g.gap >= 150 && g.c.you / Math.max(1, g.c.peer) > 1.15).sort((a, b) => b.gap - a.gap)
   // one line per part of the game, the sources that fell behind (or pulled ahead) together, biggest first
   const merge = (list: typeof gaps, tone: 'bad' | 'good', n: number) => {
     const by = new Map<number, typeof gaps>()
@@ -1010,7 +1014,8 @@ export const grade = (v: number) => (v >= 0.15 ? 'A' : v >= 0.05 ? 'B' : v >= -0
 /** One game's overall score: the average of its area scores vs the benchmark (null if it can't be compared). */
 export function gameScore(g: CGame, bench: Bench): number | null {
   const vs = AREAS.map((a) => areaScore([g], bench, a, 1)?.v).filter((v): v is number => v != null && isFinite(v))
-  return vs.length >= 3 ? vs.reduce((a, v) => a + v, 0) / vs.length : null
+  // one runaway number (triple objective damage) doesn't make a game with 11 deaths a good one
+  return vs.length >= 3 ? vs.reduce((a, v) => a + Math.max(-0.5, Math.min(0.5, v)), 0) / vs.length : null
 }
 
 // ---------- start point: "from this game on" ----------

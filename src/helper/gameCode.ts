@@ -8,6 +8,7 @@ export interface CodeItem {
   id: number
   note?: string
   imbue?: number // ability id the item is imbued on
+  sell?: number // the game's own sell order: 100 = sell first, 0/none = keep
 }
 export interface CodeCategory {
   name: string
@@ -134,12 +135,13 @@ const fromB64 = (s: string) => {
 
 // In-game panel layout, measured from an in-game screenshot of a pasted build: a category box is 12 + 81.75 per item wide,
 // one row of items is 178.5 tall, the page fits about 1,060 across. A box narrower than its title + description wraps
-// the header and pushes the items out of view, so every box is at least as wide as its header. A category shares a line
-// with the next one when both fit (e.g. a phase and its options); each line is stretched to the full width.
+// the header and pushes the items out of view, so every box is at least as wide as its header. Boxes share a line as long
+// as they fit (popular in-game builds have up to five on one); each line is stretched to the full width.
 const ROW_W = 1060
 const GAP = 12
 const PAD = 12
 const ITEM_W = 81.75
+const MAX_PER_LINE = 4
 const itemsW = (n: number) => PAD + ITEM_W * Math.max(n, 1)
 const headerW = (c: { name: string; desc?: string; optional?: boolean }) => 40 + 10 * c.name.length + (c.optional ? 90 : 0) + 7.5 * (c.desc ?? '').length
 const heightFor = (n: number, w: number) => {
@@ -150,14 +152,19 @@ const heightFor = (n: number, w: number) => {
 export function layout(cats: { name: string; desc?: string; optional?: boolean; items: unknown[] }[]): { width: number; height: number }[] {
   const natural = cats.map((c) => Math.min(ROW_W, Math.max(itemsW(c.items.length), headerW(c))))
   const out: { width: number; height: number }[] = []
-  for (let i = 0; i < cats.length; i++) {
-    if (i + 1 < cats.length && natural[i] + natural[i + 1] + GAP <= ROW_W) {
-      const wa = Math.round(natural[i] + ((ROW_W - GAP - natural[i] - natural[i + 1]) * natural[i]) / (natural[i] + natural[i + 1]))
-      const wb = ROW_W - GAP - wa
-      const h = Math.max(heightFor(cats[i].items.length, wa), heightFor(cats[i + 1].items.length, wb))
-      out.push({ width: wa, height: h }, { width: wb, height: h })
-      i++
-    } else out.push({ width: ROW_W, height: heightFor(cats[i].items.length, ROW_W) })
+  for (let i = 0; i < cats.length; ) {
+    let j = i + 1
+    let w = natural[i]
+    while (j < cats.length && j - i < MAX_PER_LINE && w + GAP + natural[j] <= ROW_W) w += GAP + natural[j++]
+    const gaps = GAP * (j - i - 1)
+    const sum = w - gaps
+    // a line that's mostly empty (the last one) keeps its natural size
+    const full = w >= ROW_W * 0.6 ? ROW_W : w
+    const widths = natural.slice(i, j).map((n) => Math.floor((n * (full - gaps)) / sum))
+    widths[widths.length - 1] += Math.round(full - gaps - widths.reduce((a, b) => a + b, 0))
+    const h = Math.max(...widths.map((x, k) => heightFor(cats[i + k].items.length, x)))
+    for (const x of widths) out.push({ width: x, height: h })
+    i = j
   }
   return out
 }
@@ -178,7 +185,7 @@ export function buildMessage(b: CodeBuild): Uint8Array {
     const cw = new Writer()
     for (const it of c.items) {
       const mw = new Writer().v(1, it.id)
-      if (it.note || it.imbue) mw.s(2, it.note ?? '').v(4, 0)
+      if (it.note || it.imbue || it.sell) mw.s(2, it.note ?? '').v(4, it.sell ?? 0)
       if (it.imbue) mw.v(5, it.imbue)
       cw.b(1, mw.bytes())
     }
@@ -225,6 +232,7 @@ export function decodeBuild(code: string): CodeBuild {
               for (const mf of fields(cf.bytes)) {
                 if (mf.f === 1) it.id = Number(mf.n)
                 else if (mf.f === 2 && mf.bytes) it.note = td.decode(mf.bytes) || undefined
+                else if (mf.f === 4) it.sell = Number(mf.n) || undefined
                 else if (mf.f === 5) it.imbue = Number(mf.n) || undefined
               }
               c.items.push(it)
