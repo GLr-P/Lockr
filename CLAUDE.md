@@ -11,7 +11,7 @@ Deadlock build research web app. Hub docs: `../ABOUTME.md`, `../Information/PLAN
 - Windows app: `npm run app` (build + run), `npm run dist` (installer in `release/`). Release = bump `version` in package.json, push tag `vX.Y.Z`: `.github/workflows/release.yml` builds and attaches the installer.
 - App test run (off-screen, no real upload, own data folder): env `LOCKR_DRY_RUN=1 LOCKR_CACHE_DIR=<fake cache> LOCKR_SHOT=<png> LOCKR_SHOT_HASH=#tab=upload`, arg `--user-data-dir=<tmp>`; unset `ELECTRON_RUN_AS_NODE`. capturePage sometimes fails once (UnknownVizError): rerun.
 
-- `node scripts/build-lab.mjs`: runs "Suggest a full build" for every hero and playstyle on live data and lints the result (`Haze:gun` prints one). Data kept 24 h in `node_modules/.cache/build-lab`. A full uncached run uses most of the API's hourly limit: don't repeat it.
+- `node scripts/build-lab.mjs`: runs "Suggest a full build" for every hero and playstyle on live data and lints the result (`Haze:gun` prints one). Data kept 14 days in `node_modules/.cache/build-lab`; at most 3 heroes are downloaded per run (2026-12-28: downloading all of them used up the hourly limit and locked the owner's Lockr and bot out). Don't raise the cap.
 - `node scripts/bot-coach.mjs`: bundles `src/bot/coach.ts` (one match reviewed, for Loungr's DMs) into `../../Loungr/Code/server/vendor/`. Rerun after changing `src/coach.ts`, then deploy Loungr.
 
 ## Architecture

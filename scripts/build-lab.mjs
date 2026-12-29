@@ -22,9 +22,17 @@ await bundle.write({ file, format: 'esm', codeSplitting: false })
 const L = await import(pathToFileURL(file).href + '?' + Date.now())
 const assets = await L.loadAssets()
 
+const KEEP = 14 * 24 * 3600_000
+const MAX_DOWNLOADS = 3
+let downloads = 0
 async function dataOf(hero) {
   const f = path.join(cache, `${hero.id}.json`)
-  if (fs.existsSync(f) && Date.now() - fs.statSync(f).mtimeMs < 24 * 3600_000) return JSON.parse(fs.readFileSync(f, 'utf8'))
+  if (fs.existsSync(f) && Date.now() - fs.statSync(f).mtimeMs < KEEP) return JSON.parse(fs.readFileSync(f, 'utf8'))
+  // the stats site allows 65,000 MB read an hour for the whole house, the owner's Lockr and the Discord bot included
+  if (++downloads > MAX_DOWNLOADS) {
+    if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, 'utf8')) // old games are fine for checking builds
+    throw new Error(`not downloaded: ${MAX_DOWNLOADS} heroes a run is the cap, run again in an hour`)
+  }
   const ctx = { assets, filters: L.defaultFilters, heroId: hero.id, source: 'ranks' }
   const [games, rows, clock] = await Promise.all([L.fullSample(ctx, assets), L.itemsByWorth(ctx).catch(() => null), L.soulClock(assets, L.defaultFilters, hero.id)])
   const d = { games, rows, points: clock.points }
