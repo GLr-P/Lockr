@@ -13,6 +13,7 @@ Deadlock build research web app. Hub docs: `../ABOUTME.md`, `../Information/PLAN
 
 - `node scripts/build-lab.mjs`: runs "Suggest a full build" for every hero and playstyle on live data and lints the result (`Haze:gun` prints one). Data kept 14 days in `node_modules/.cache/build-lab`; at most 3 heroes are downloaded per run (2026-12-28: downloading all of them used up the hourly limit and locked the owner's Lockr and bot out). Don't raise the cap.
 - `node scripts/bot-coach.mjs`: bundles `src/bot/coach.ts` (one match reviewed, for Loungr's DMs) into `../../Loungr/Code/server/vendor/`. Rerun after changing `src/coach.ts`, then deploy Loungr.
+- `scripts/coach/`: coaching from replays, run by the hub's deadlock-coach skill, not part of the site. Commands and replay query notes in its README.
 
 ## Architecture
 
